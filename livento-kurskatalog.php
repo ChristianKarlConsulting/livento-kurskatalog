@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.73.0
+ * Version:           1.73.1
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -2403,9 +2403,9 @@ function livento_cc_jsonld_breadcrumb($o, $url) {
         '@context'        => 'https://schema.org',
         '@type'           => 'BreadcrumbList',
         'itemListElement' => array(
-            array('@type' => 'ListItem', 'position' => 1, 'name' => 'Startseite', 'item' => home_url('/')),
-            array('@type' => 'ListItem', 'position' => 2, 'name' => 'Kurse',      'item' => livento_cc_list_url()),
-            array('@type' => 'ListItem', 'position' => 3, 'name' => $o['title'],  'item' => $url),
+            array('@type' => 'ListItem', 'position' => 1, 'item' => array('@id' => home_url('/'), 'name' => 'Startseite')),
+            array('@type' => 'ListItem', 'position' => 2, 'item' => array('@id' => livento_cc_list_url(), 'name' => 'Kurse')),
+            array('@type' => 'ListItem', 'position' => 3, 'item' => array('@id' => $url, 'name' => $o['title'])),
         ),
     );
 }
@@ -2457,7 +2457,7 @@ function livento_cc_seo_apply_rankmath($o, $seo) {
         // Breadcrumb: vorhandene RM-BreadcrumbList um den Kursnamen ergaenzen, sonst eigene.
         $bc_key = null;
         foreach ($data as $k => $piece) {
-            if (isset($piece['@type']) && $piece['@type'] === 'BreadcrumbList') {
+            if (is_array($piece) && isset($piece['@type']) && $piece['@type'] === 'BreadcrumbList') {
                 $bc_key = $k;
                 break;
             }
@@ -2467,8 +2467,10 @@ function livento_cc_seo_apply_rankmath($o, $seo) {
             $items[] = array(
                 '@type'    => 'ListItem',
                 'position' => count($items) + 1,
-                'name'     => $o['title'],
-                'item'     => $seo['url'],
+                'item'     => array(
+                    '@id'  => $seo['url'],
+                    'name' => $o['title'],
+                ),
             );
             $data[$bc_key]['itemListElement'] = $items;
         } else {

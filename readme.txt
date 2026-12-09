@@ -3,12 +3,16 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.73.0
+Stable tag: 1.73.1
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.73.1 =
+* Bugfix: HTTP 500 auf Kurs-Detailseiten mit aktuellem Rank Math unter PHP 8.3 behoben (`Uncaught TypeError: Cannot access offset of type string on string` in `seo-by-rank-math/includes/modules/schema/class-frontend.php:73`).
+* Ursache: Das angehaengte `BreadcrumbList`-Element uebergab `item` als String statt als Rank-Math-Objekt (`array('@id' => ..., 'name' => ...)`).
 
 = 1.73.0 =
 * Bezahlte Online-Kurs-Bestellungen (ausschliesslich virtuelle Produkte) schliessen sich nach erfolgreicher Zahlung automatisch ab (`completed` statt `processing`).
