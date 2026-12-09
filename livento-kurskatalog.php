@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.72.0
+ * Version:           1.73.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -11181,3 +11181,43 @@ add_action('woocommerce_thankyou', function ($order_id) {
        . 'Verlässt jemand das Unternehmen, geben Sie den Platz einfach wieder frei.</p>';
     echo '</section>';
 }, 15);
+
+/**
+ * Bezahlte Bestellungen mit ausschliesslich virtuellen Produkten (Online-Kurse,
+ * CampusTicket, Bundles, Nachkaeufe) automatisch auf "completed" setzen.
+ *
+ * Hintergrund: WooCommerce schliesst Bestellungen standardmaessig nur ab, wenn
+ * alle Produkte virtual UND downloadable sind. Reine Online-Kurse blieben daher
+ * nach Mollie-/PayPal-Zahlung auf "processing" stehen — Campus Connect schrieb
+ * zwar sofort ein, aber GHL-Workflows (Opportunity) feuerten erst nach manuellem
+ * Abschluss. Physische Merch-Produkte (virtual = false) und Mischbestellungen
+ * bleiben bewusst auf "processing".
+ */
+add_filter('woocommerce_payment_complete_order_status', function ($status, $order_id, $order = null) {
+    if ($status !== 'processing') {
+        return $status;
+    }
+    if (!$order instanceof WC_Order) {
+        $order = function_exists('wc_get_order') ? wc_get_order($order_id) : null;
+    }
+    if (!$order instanceof WC_Order) {
+        return $status;
+    }
+
+    $items = $order->get_items('line_item');
+    if (empty($items)) {
+        return $status;
+    }
+
+    foreach ($items as $item) {
+        if (!method_exists($item, 'get_product')) {
+            return $status;
+        }
+        $product = $item->get_product();
+        if (!$product || !$product->is_virtual()) {
+            return $status;
+        }
+    }
+
+    return 'completed';
+}, 20, 3);

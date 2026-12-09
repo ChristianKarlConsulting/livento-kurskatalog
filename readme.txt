@@ -3,12 +3,17 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.72.0
+Stable tag: 1.73.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.73.0 =
+* Bezahlte Online-Kurs-Bestellungen (ausschliesslich virtuelle Produkte) schliessen sich nach erfolgreicher Zahlung automatisch ab (`completed` statt `processing`).
+* Hintergrund: WooCommerce setzt bezahlte Bestellungen standardmaessig nur auf `completed`, wenn alle Produkte sowohl virtuell als auch herunterladbar sind. Dadurch blieben bezahlte Kurse auf `processing` stehen und GHL-Workflows (WooCommerce-Opportunity) loesten erst nach manuellem Abschluss aus.
+* Physische Merch-Shop-Artikel (`virtual = false`), Mischbestellungen (Kurs + Merch) und unbezahlte Offline-Zahlarten (Rechnung, Ratenzahlung) bleiben unberuehrt.
 
 = 1.72.0 =
 * Das Intro der Uebersichtsseite verschwindet auf den Detailseiten jetzt wirklich. 1.71.0 und 1.71.1 haben es ueber einen Elementor-Filter versucht; auf livento-bildung.de wirkt der nicht verlaesslich. Nach dem Update auf 1.71.1 blendete er nichts mehr aus - auch nicht den Fall, der unter 1.71.0 nachweislich funktionierte - und auch nicht nach dem Leeren von Elementors eigenem Cache: 81 von 83 Seiten trugen wieder zwei H1.
