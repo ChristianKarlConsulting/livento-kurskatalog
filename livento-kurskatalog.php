@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.73.1
+ * Version:           1.74.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -1320,6 +1320,170 @@ function livento_cc_get_offering($slug) {
     return $row === null ? null : livento_cc_with_bg_funding(array($row))[0];
 }
 
+/**
+ * v1.74.0: Normalisiert einen Kurs- oder Produkt-Slug in bedeutungstragende Tokens,
+ * um abgelaufene/abgesagte Termine oder geloeschte WooCommerce-Produkte sauber
+ * einem aktiven Nachfolgetermin zuzuordnen.
+ */
+function livento_cc_normalize_slug_tokens($raw) {
+    $s = rawurldecode((string) $raw);
+    $s = function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+    $s = strtr($s, array(
+        'ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 's',
+        'ae' => 'a', 'oe' => 'o', 'ue' => 'u',
+    ));
+    $s = preg_replace('/[^a-z0-9]+/', '-', $s);
+    $s = trim((string) $s, '-');
+    // Typische Kursnummern-Suffixe am Ende entfernen (z. B. -bk-r012027, -apbk032026-s, -lg1012027)
+    $s = preg_replace('/(?:^|-)(?:[a-z]{1,4}-)?[a-z]{1,4}\d{2,3}20\d{2}(?:-[a-z0-9]{1,2})?$/', '', $s);
+    $parts = array_values(array_filter(explode('-', trim((string) $s, '-')), function ($t) {
+        return $t !== '';
+    }));
+
+    $months = array('januar','februar','marz','april','mai','juni','juli','august','september','oktober','november','dezember');
+    $stop   = array('und','der','die','das','fur','in','im','an','am','mit','von','zu','zur','zum','nach','gem','des','den','dem','bei','als','oder','innen','m','w','d','s');
+
+    $clean = array();
+    foreach ($parts as $t) {
+        // Jahre, Daten (DDMMYYYY / MMYYYY) und kleine Zahlen (Tag/Monat/Laufnummer <= 31) entfernen
+        if (preg_match('/^\d+$/', $t)) {
+            $num = (int) $t;
+            if (strlen($t) >= 4 || $num <= 31) {
+                continue;
+            }
+        }
+        // Verbleibende Kursnummern mit Jahreszahl (z. B. pn032027, r012027, vpf052027)
+        if (preg_match('/^[a-z0-9]{1,8}20\d{2}$/', $t)) {
+            continue;
+        }
+        if (in_array($t, $months, true)) {
+            continue;
+        }
+        // Anhaengende Laufnummern abstreifen (xi03 -> xi, ambulant3 -> ambulant), Fachkuerzel behalten
+        if (preg_match('/^([a-z]{2,})\d{1,2}$/', $t, $m)) {
+            if (!in_array($t, array('lg1', 'lg2', 'qn1', 'qn2'), true)) {
+                $t = $m[1];
+            }
+        }
+        if (in_array($t, $stop, true)) {
+            continue;
+        }
+        $clean[] = $t;
+    }
+    return array_values(array_unique($clean));
+}
+
+/**
+ * v1.74.0: Erkennt, ob ein Slug datiert/durchgangsbezogen ist (kommt nie wieder → 301).
+ * Zeitlose Kurz-Slugs (z. B. /kurse/palliative-care/) bekommen 302, damit der Slug
+ * spaeter wieder frei belegt werden kann.
+ */
+function livento_cc_is_dated_slug($slug) {
+    $s = rawurldecode((string) $slug);
+    if (preg_match('/20\d{2}/', $s)) {
+        return true;
+    }
+    if (preg_match('/(?:-\d{1,2}|[a-z]\d{2})$/i', $s)) {
+        return true;
+    }
+    return false;
+}
+
+/**
+ * v1.74.0: Sucht fuer einen nicht gefundenen Kurs- oder Produkt-Slug den besten
+ * aktiven Nachfolgetermin aus public_offerings (kein extra API-Call, nutzt Cache).
+ * Gibt das Offering-Array oder null zurueck (bei keinem belastbaren Match → echtes 404).
+ */
+function livento_cc_find_successor($raw_slug) {
+    $in_tokens = livento_cc_normalize_slug_tokens($raw_slug);
+    if (count($in_tokens) < 2) {
+        return null;
+    }
+    $in_core = implode('-', $in_tokens);
+    $offerings = livento_cc_get_offerings();
+    if (empty($offerings)) {
+        return null;
+    }
+
+    $candidates = array();
+    $today = gmdate('Y-m-d');
+
+    foreach ($offerings as $o) {
+        $c_slug = isset($o['slug']) ? (string) $o['slug'] : '';
+        if ($c_slug === '' || $c_slug === $raw_slug) {
+            continue;
+        }
+        $c_tokens = livento_cc_normalize_slug_tokens($c_slug);
+        if (empty($c_tokens)) {
+            continue;
+        }
+        $c_core = implode('-', $c_tokens);
+
+        $tier = 0;
+        $score = 0.0;
+
+        if ($in_core === $c_core) {
+            // Tier 3: Exakter Core-Match (gleicher Kurs, anderer Termin/Durchgang)
+            $tier = 3;
+            $score = 1.0;
+        } elseif (
+            strpos($c_core, $in_core . '-') === 0
+            || (count($c_tokens) >= 2 && strpos($in_core, $c_core . '-') === 0)
+        ) {
+            // Tier 2: Exakter Praefix-Match (z. B. palliative-care -> palliative-care-fachweiterbildung)
+            $tier = 2;
+            $min_len = min(count($in_tokens), count($c_tokens));
+            $max_len = max(count($in_tokens), count($c_tokens));
+            $score = $min_len / max(1, $max_len);
+        } else {
+            // Tier 1: Hohe Token-Uebereinstimmung (z. B. alte WooCommerce-Produkt-Slugs)
+            $common = array_values(array_intersect($in_tokens, $c_tokens));
+            $common_n = count($common);
+            $min_n = min(count($in_tokens), count($c_tokens));
+            $ratio = $min_n > 0 ? ($common_n / $min_n) : 0.0;
+            $has_long = false;
+            foreach ($common as $tok) {
+                if (strlen($tok) >= 6) {
+                    $has_long = true;
+                    break;
+                }
+            }
+            if ($has_long && $common_n >= 3 && $ratio >= 0.70) {
+                $tier = 1;
+                $score = $ratio;
+            }
+        }
+
+        if ($tier > 0) {
+            $dt = !empty($o['start_datetime']) ? substr((string) $o['start_datetime'], 0, 10) : '';
+            // Zukuenftige Termine bevorzugen, dann fruehestes Startdatum
+            $date_rank = ($dt !== '' && $dt >= $today) ? ('0_' . $dt) : ($dt !== '' ? ('1_' . $dt) : '2_9999-99-99');
+            $candidates[] = array(
+                'tier'      => $tier,
+                'score'     => $score,
+                'date_rank' => $date_rank,
+                'offering'  => $o,
+            );
+        }
+    }
+
+    if (empty($candidates)) {
+        return null;
+    }
+
+    usort($candidates, function ($a, $b) {
+        if ($a['tier'] !== $b['tier']) {
+            return $b['tier'] <=> $a['tier'];
+        }
+        if (abs($a['score'] - $b['score']) > 0.05) {
+            return $b['score'] <=> $a['score'];
+        }
+        return strcmp($a['date_rank'], $b['date_rank']);
+    });
+
+    return $candidates[0]['offering'];
+}
+
 /** v1.52.0: Anfragekurs (Kurs ohne Termin, Anfrage statt Buchung)? */
 function livento_cc_is_on_request($o) {
     return isset($o['offering_type']) && $o['offering_type'] === 'on_request';
@@ -2052,7 +2216,22 @@ add_action('wp', function () {
     $GLOBALS['livento_cc_current'] = $offering; // array|null
 
     if (!$offering) {
-        // Unbekannter Slug → echtes 404 + noindex.
+        // v1.74.0: Abgelaufenen/abgesagten Termin automatisch auf aktiven Nachfolger umleiten
+        $successor = livento_cc_find_successor($slug);
+        if ($successor && !empty($successor['slug']) && $successor['slug'] !== $slug) {
+            $status = livento_cc_is_dated_slug($slug) ? 301 : 302;
+            wp_safe_redirect(livento_cc_detail_url($successor['slug']), $status);
+            exit;
+        }
+
+        // Unbekannter Slug ohne Nachfolger → echtes 404 + noindex + Body-Klasse.
+        add_filter('pre_get_document_title', function () {
+            return 'Kurs nicht gefunden | ' . get_bloginfo('name');
+        }, 20);
+        add_filter('body_class', function ($classes) {
+            $classes[] = 'lvk-course-notfound';
+            return $classes;
+        });
         add_action('wp_head', function () {
             echo '<meta name="robots" content="noindex,follow">' . "\n";
         });
@@ -2081,6 +2260,27 @@ add_action('wp', function () {
         livento_cc_seo_apply_manual($offering, $seo);
     }
 });
+
+/**
+ * v1.74.0: Geloeschte WooCommerce-Kursprodukte (/produkt/<slug>/) bei echtem 404
+ * automatisch per 301 auf den passenden aktiven Kurs unter /kurse/<slug>/ umleiten.
+ * Greift nie bei existierenden Produkten oder anderen Seiten.
+ */
+add_action('template_redirect', function () {
+    if (!is_404()) {
+        return;
+    }
+    $req_uri = isset($_SERVER['REQUEST_URI']) ? (string) $_SERVER['REQUEST_URI'] : '';
+    $path = (string) wp_parse_url($req_uri, PHP_URL_PATH);
+    if (!preg_match('#^/produkt/([^/]+)/?$#i', $path, $m)) {
+        return;
+    }
+    $successor = livento_cc_find_successor($m[1]);
+    if ($successor && !empty($successor['slug'])) {
+        wp_safe_redirect(livento_cc_detail_url($successor['slug']), 301);
+        exit;
+    }
+}, 5);
 
 /**
  * v1.34.0: SEO fuer die Ticket-Detailseiten (/e-learning/<slug>/).
@@ -2883,7 +3083,7 @@ add_shortcode('livento_kurse', function ($atts) {
             : livento_cc_get_offering($slug);
         $body = $offering
             ? livento_cc_render_detail($offering)
-            : livento_cc_render_notfound();
+            : livento_cc_render_notfound($slug);
     } else {
         $limit   = max(0, (int) $a['limit']);
         $filters = strtolower(trim((string) $a['filters']));
@@ -3457,9 +3657,59 @@ add_shortcode('livento_kursliste', function ($atts) {
     return livento_cc_render_kursliste($cfg);
 });
 
-function livento_cc_render_notfound() {
-    return '<div class="lvk"><h1>Kurs nicht gefunden</h1>'
-        . '<p><a href="' . esc_url(livento_cc_list_url()) . '">Zur Kursübersicht</a></p></div>';
+function livento_cc_render_notfound($slug = '') {
+    $list_url = livento_cc_list_url();
+    $out  = '<div class="lvk lvk-notfound">';
+    $out .= '<div class="lvk-notfound-box">';
+    $out .= '<p class="lvk-notfound-eyebrow">Kurstermin nicht mehr verfügbar</p>';
+    $out .= '<h1 class="lvk-notfound-title">Dieser Kurs wurde leider nicht gefunden</h1>';
+    $out .= '<p class="lvk-notfound-text">Möglicherweise ist dieser Termin bereits abgeschlossen oder wurde verschoben. Nutzen Sie die Suche oder entdecken Sie unsere aktuellen Weiterbildungen:</p>';
+    $out .= '<form class="lvk-herosearch lvk-notfound-search" role="search" method="get" action="' . esc_url($list_url) . '">';
+    $out .= '<input type="search" name="q" class="lvk-herosearch-input" placeholder="Kurs oder Thema suchen…" aria-label="Kurssuche">';
+    $out .= '<button type="submit" class="lvk-herosearch-btn">Kurse finden</button>';
+    $out .= '</form>';
+    $out .= '<div class="lvk-notfound-actions">';
+    $out .= '<a class="lvk-cta" href="' . esc_url($list_url) . '">Alle Kurse entdecken →</a>';
+    $out .= '</div>';
+    $out .= '</div>';
+
+    // Aehnliche oder aktuelle Kurse als direkte Alternative anbieten
+    $offerings = livento_cc_augment(livento_cc_get_offerings());
+    if (!empty($offerings)) {
+        $groups = livento_cc_group_offerings($offerings);
+        $in_tokens = $slug !== '' ? livento_cc_normalize_slug_tokens($slug) : array();
+        $scored = array();
+        foreach ($groups as $g) {
+            $lead = $g['lead'];
+            $hits = 0;
+            if (!empty($in_tokens)) {
+                $hay = livento_cc_normalize_slug_tokens(($lead['slug'] ?? '') . ' ' . ($lead['title'] ?? ''));
+                $hits = count(array_intersect($in_tokens, $hay));
+            }
+            $scored[] = array('hits' => $hits, 'group' => $g);
+        }
+        usort($scored, function ($a, $b) {
+            if ($a['hits'] !== $b['hits']) {
+                return $b['hits'] <=> $a['hits'];
+            }
+            $sa = !empty($a['group']['lead']['start_datetime']) ? (string) $a['group']['lead']['start_datetime'] : '9999';
+            $sb = !empty($b['group']['lead']['start_datetime']) ? (string) $b['group']['lead']['start_datetime'] : '9999';
+            return strcmp($sa, $sb);
+        });
+        $has_related = !empty($scored) && $scored[0]['hits'] > 0;
+        $picks = array_slice($scored, 0, 3);
+        if (!empty($picks)) {
+            $out .= '<div class="lvk-notfound-recs">';
+            $out .= '<h2 class="lvk-notfound-recs-title">' . ($has_related ? 'Ähnliche Weiterbildungen' : 'Aktuelle Weiterbildungen') . '</h2>';
+            $out .= '<div class="lvk-grid">';
+            foreach ($picks as $p) {
+                $out .= livento_cc_render_card($p['group']['lead'], $p['group']['members']);
+            }
+            $out .= '</div></div>';
+        }
+    }
+
+    return $out . '</div>';
 }
 
 /** Serverseitiger Vorfilter für [livento_kurse] über ein Mehrfachwert-Feld (z. B. topics, audience).
@@ -6387,6 +6637,17 @@ function livento_cc_styles() {
 .lvk button.lvk-herosearch-btn{background:var(--lvk-green)!important;color:#fff!important;border:none;border-radius:8px;padding:13px 24px;font-weight:600;font-size:1rem;cursor:pointer;white-space:nowrap}
 .lvk button.lvk-herosearch-btn:hover{background:#006644!important}
 @media(max-width:480px){.lvk-herosearch{flex-direction:column}}
+/* v1.74.0: Gestylte Kurs-nicht-gefunden-Ansicht (404-Fallback) */
+.lvk-notfound{max-width:1040px;margin:0 auto;padding:24px 0 40px}
+.lvk-notfound-box{max-width:680px;margin:0 auto 40px;background:#f7faf4;border:1px solid #e1ecd6;border-radius:16px;padding:36px 28px;text-align:center}
+.lvk-notfound-eyebrow{display:inline-block;margin:0 0 10px;padding:4px 12px;border-radius:99px;background:#e6f0ec;color:var(--lvk-green);font-size:.78rem;font-weight:700;letter-spacing:.03em;text-transform:uppercase}
+.lvk-notfound-title{margin:0 0 12px;font-size:1.85rem;line-height:1.2;color:var(--lvk-green)}
+.lvk-notfound-text{margin:0 auto 22px;max-width:540px;color:#475569;font-size:1rem;line-height:1.55}
+.lvk-notfound-search{max-width:520px;margin:0 auto 18px}
+.lvk-notfound-actions{margin-top:8px}
+.lvk-notfound-recs{margin-top:16px}
+.lvk-notfound-recs-title{margin:0 0 18px;font-size:1.35rem;color:var(--lvk-green);text-align:center}
+@media(max-width:480px){.lvk-notfound-box{padding:26px 18px}.lvk-notfound-title{font-size:1.45rem}}
 /* Detailseite */
 .lvk-detail{max-width:760px;margin:0 auto}
 .lvk-detail-title{color:var(--lvk-green);font-size:2rem;line-height:1.2;margin:.2em 0}

@@ -3,12 +3,17 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.73.1
+Stable tag: 1.74.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.74.0 =
+* Automatischer Nachfolge-Redirect fuer abgelaufene/abgesagte Kurstermine unter `/kurse/<slug>/`: Findet das Plugin einen Slug nicht mehr in `public_offerings` / `public_inquiry_courses`, sucht es automatisch den naechsten aktiven Folgetermin aus dem gecachten Katalog (301 fuer datierte/durchgangsbezogene Slugs, 302 fuer zeitlose Kurz-Slugs).
+* Automatischer 301-Fallback fuer geloeschte WooCommerce-Kursprodukte unter `/produkt/<slug>/` (greift nur bei echtem 404 und leitet auf den aktiven Nachfolgekurs unter `/kurse/<slug>/` um).
+* Gestylte 404-Ansicht (`livento_cc_render_notfound()`) mit Suchfeld, „Alle Kurse entdecken"-CTA, 3 aehnlichen/aktuellen Kurskarten sowie Body-Klasse `lvk-course-notfound` (fuer Theme-/Elementor-CSS-Hooks).
 
 = 1.73.1 =
 * Bugfix: HTTP 500 auf Kurs-Detailseiten mit aktuellem Rank Math unter PHP 8.3 behoben (`Uncaught TypeError: Cannot access offset of type string on string` in `seo-by-rank-math/includes/modules/schema/class-frontend.php:73`).
