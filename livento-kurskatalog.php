@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.74.0
+ * Version:           1.75.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -139,6 +139,15 @@
  *          livento_cc_funding_labels()). Out-of-the-box vorbelegt mit „Anpassungsqualifizierung".
  *          HINWEIS: plugin-only — ein eigener Tag filtert nur Kurse, wenn Campus Connect denselben
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
+ *
+ * v1.75.0: CampusTicket-Seite: Abschnitt "So sieht das im System aus" mit vier stummen
+ *          Bildschirm-Clips aus Campus Connect (Team einplanen, Team im Blick, Lernen,
+ *          Test und Zertifikat), zwischen Lernpfaden und "So laeuft's ab". Die Videos
+ *          liegen in der Mediathek (uploads/2026/12/campusticket-demo-*), Liste per Filter
+ *          livento_cc_demo_clips aenderbar; leere Liste = kein Abschnitt. Ein Player mit
+ *          Reitern, startet stumm erst im Sichtbereich (preload=none), pausiert ausserhalb,
+ *          spielt die Clips nacheinander. prefers-reduced-motion: kein Autoplay, dafuer
+ *          Bedienelemente. Aufgenommen mit erfundener Demofirma, keine echten Personendaten.
  *
  * v1.72.0: Das Intro der Uebersichtsseite verschwindet auf den Detailseiten jetzt
  *          wirklich. v1.71.0/.1 haben es ueber den Filter elementor/widget/render_content
@@ -10277,6 +10286,12 @@ add_shortcode('livento_tarif', function ($atts) {
         </section>
         <?php endif; ?>
 
+        <?php // v1.75.0: Bildschirm-Clips aus Campus Connect — nur auf der CampusTicket-Seite,
+              // direkt nach den Lernpfaden, deren Assistent Clip 1 zeigt. ?>
+        <?php if (in_array($family['key'], array('ticket', 'campusticket'), true)) : ?>
+            <?php echo livento_cc_demo_section(); ?>
+        <?php endif; ?>
+
         <?php // v1.36.0: „So laeuft's ab". Die Schritte stehen bisher nur in den
               // product_plans.description-Texten (die das Plugin nicht rendert) und in
               // der Willkommensmail — also erst NACH dem Kauf. Vor dem Kauf ist genau
@@ -10378,6 +10393,166 @@ function livento_cc_trial_link($bundle) {
          . ' data-lv-trial-bundle="' . esc_attr($bundle['id']) . '"'
          . ' data-lv-trial-name="' . esc_attr((string) $bundle['name']) . '">'
          . 'oder erst 14 Tage testen</a>';
+}
+
+/**
+ * v1.75.0: Die vier Clips fuer "So sieht das im System aus" (CampusTicket-Seite).
+ *
+ * Echte Oberflaeche von Campus Connect, erfundene Demofirma "Pflegedienst Lindenhof"
+ * und erfundene Personen. Kein Ton, deshalb keine Untertitel; jeder Clip hat eine
+ * Bildunterschrift (sichtbar) und eine Beschreibung (aria-label).
+ * Ueber den Filter livento_cc_demo_clips austausch- oder abschaltbar (leere Liste).
+ */
+function livento_cc_demo_clips() {
+    $up   = wp_get_upload_dir();
+    $base = trailingslashit($up['baseurl']) . '2026/12/campusticket-demo-';
+    $clips = array(
+        array(
+            'file' => '1-team-einplanen',
+            'tab'  => 'Team einplanen',
+            'cap'  => 'Neue Kollegin anlegen, Funktion und Setting wählen: Der Assistent schlägt passende Lernpfade vor. Du wählst aus, setzt eine Frist und weist alles in einem Durchgang zu.',
+            'alt'  => 'Bildschirmaufnahme: Im Arbeitgeber-Bereich wird eine neue Pflegefachkraft angelegt, der Lernpfad „Pflichtunterweisungen ambulant, Erstunterweisung“ gewählt und mit Frist zugewiesen.',
+        ),
+        array(
+            'file' => '2-team-im-blick',
+            'tab'  => 'Team im Blick',
+            'cap'  => 'Die Team-Ampel zeigt dir, wer fertig ist und wo Pflichtkurse überfällig sind. Ein Klick zeigt die offenen und erledigten Kurse einer Person mit Frist.',
+            'alt'  => 'Bildschirmaufnahme: Teamliste mit grünen und roten Punkten, ein Mitarbeiter mit zwei überfälligen Kursen wird geöffnet.',
+        ),
+        array(
+            'file' => '3-lernen',
+            'tab'  => 'Lernen',
+            'cap'  => 'Deine Mitarbeitenden finden alle Pflichtkurse an einem Ort und sehen ihren Fortschritt. Kurze Wissensfragen in den Lektionen zeigen sofort, ob das Gelernte sitzt.',
+            'alt'  => 'Bildschirmaufnahme: Eine Mitarbeiterin öffnet ihren Hygienekurs, liest eine Lektion und beantwortet zwei Wissensfragen richtig.',
+        ),
+        array(
+            'file' => '4-test-und-zertifikat',
+            'tab'  => 'Test und Zertifikat',
+            'cap'  => 'Nach dem bestandenen Abschlusstest wird das Zertifikat automatisch ausgestellt und steht sofort zum Download bereit.',
+            'alt'  => 'Bildschirmaufnahme: Abschlusstest mit 92 von 100 Punkten bestanden, danach erscheint „Dein Zertifikat ist ausgestellt“.',
+        ),
+    );
+    foreach ($clips as &$c) {
+        $c['mp4']    = $base . $c['file'] . '.mp4';
+        $c['poster'] = $base . $c['file'] . '.webp';
+    }
+    unset($c);
+    return apply_filters('livento_cc_demo_clips', $clips);
+}
+
+/**
+ * v1.75.0: Abschnitt "So sieht das im System aus" — ein Player, vier Reiter.
+ * CSS steht im Tarif-Stylesheet (.lv-demo), das Script kommt einmal mit dem Abschnitt.
+ */
+function livento_cc_demo_section() {
+    $clips = livento_cc_demo_clips();
+    if (empty($clips) || !is_array($clips)) {
+        return '';
+    }
+    $clips = array_values($clips);
+    ob_start(); ?>
+        <section class="lv-demo" id="so-sieht-es-aus" aria-labelledby="lv-demo-h">
+            <h2 id="lv-demo-h">So sieht das im System aus</h2>
+            <p class="lv-demo__intro">Vier kurze Clips aus Campus Connect, ohne Ton. Firma und Namen sind erfunden, die Kurse sind echt.</p>
+            <div class="lv-demo__tabs" role="tablist" aria-label="Clips">
+                <?php foreach ($clips as $i => $c) : ?>
+                    <button type="button" role="tab" class="lv-demo__tab" id="lv-demo-tab-<?php echo (int) $i; ?>"
+                        aria-controls="lv-demo-stage" aria-selected="<?php echo $i === 0 ? 'true' : 'false'; ?>"
+                        data-src="<?php echo esc_url($c['mp4']); ?>" data-poster="<?php echo esc_url($c['poster']); ?>"
+                        data-cap="<?php echo esc_attr($c['cap']); ?>" data-alt="<?php echo esc_attr($c['alt']); ?>">
+                        <span class="lv-demo__num"><?php echo (int) $i + 1; ?></span><?php echo esc_html($c['tab']); ?>
+                    </button>
+                <?php endforeach; ?>
+            </div>
+            <figure class="lv-demo__stage" id="lv-demo-stage" role="tabpanel">
+                <video class="lv-demo__video" muted playsinline preload="none"
+                    poster="<?php echo esc_url($clips[0]['poster']); ?>"
+                    aria-label="<?php echo esc_attr($clips[0]['alt']); ?>"></video>
+                <button type="button" class="lv-demo__play" aria-label="Clip abspielen" hidden>&#9654;</button>
+                <div class="lv-demo__bar" aria-hidden="true"><span></span></div>
+                <figcaption class="lv-demo__cap"><?php echo esc_html($clips[0]['cap']); ?></figcaption>
+            </figure>
+            <p class="lv-demo__more"><button type="button" class="lv-demo__full">Groß ansehen</button></p>
+        </section>
+    <?php
+    return ob_get_clean() . livento_cc_demo_script();
+}
+
+/** v1.75.0: Player-Logik fuer .lv-demo, nur einmal je Seite. */
+function livento_cc_demo_script() {
+    static $done = false;
+    if ($done) {
+        return '';
+    }
+    $done = true;
+    ob_start(); ?>
+    <script>
+    (function(){
+      document.querySelectorAll('.lv-demo').forEach(function(root){
+        var tabs = [].slice.call(root.querySelectorAll('.lv-demo__tab'));
+        var video = root.querySelector('.lv-demo__video');
+        var cap = root.querySelector('.lv-demo__cap');
+        var bar = root.querySelector('.lv-demo__bar span');
+        var play = root.querySelector('.lv-demo__play');
+        var full = root.querySelector('.lv-demo__full');
+        var still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        var cur = 0, loaded = -1, userPaused = false;
+        if (still) { video.controls = true; }
+        function start(){
+          if (still) return;
+          var p = video.play();
+          if (p && p.catch) p.catch(function(){ play.hidden = false; });
+        }
+        function select(i, autoplay){
+          cur = i;
+          tabs.forEach(function(t, k){ t.setAttribute('aria-selected', k === i ? 'true' : 'false'); t.tabIndex = k === i ? 0 : -1; });
+          var t = tabs[i];
+          video.poster = t.dataset.poster;
+          video.setAttribute('aria-label', t.dataset.alt);
+          cap.textContent = t.dataset.cap;
+          bar.style.width = '0';
+          if (loaded !== i) { video.src = t.dataset.src; loaded = i; }
+          play.hidden = true;
+          if (autoplay) start();
+        }
+        tabs.forEach(function(t, i){
+          t.addEventListener('click', function(){ userPaused = false; select(i, true); });
+          t.addEventListener('keydown', function(e){
+            var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+            if (!d) return;
+            e.preventDefault();
+            var n = (cur + d + tabs.length) % tabs.length;
+            tabs[n].focus();
+            select(n, true);
+          });
+        });
+        video.addEventListener('timeupdate', function(){ if (video.duration) bar.style.width = (100 * video.currentTime / video.duration) + '%'; });
+        video.addEventListener('ended', function(){ if (!still) select((cur + 1) % tabs.length, true); });
+        video.addEventListener('playing', function(){ play.hidden = true; });
+        video.addEventListener('click', function(){
+          if (still) return;
+          if (video.paused) { userPaused = false; start(); } else { userPaused = true; video.pause(); play.hidden = false; }
+        });
+        play.addEventListener('click', function(){ userPaused = false; start(); });
+        full.addEventListener('click', function(){
+          var fn = video.requestFullscreen || video.webkitRequestFullscreen || video.webkitEnterFullscreen;
+          if (fn) { fn.call(video); start(); }
+        });
+        select(0, false);
+        if ('IntersectionObserver' in window) {
+          new IntersectionObserver(function(es){
+            es.forEach(function(e){
+              if (e.isIntersecting && !userPaused) start(); else if (!e.isIntersecting) video.pause();
+            });
+          }, { threshold: .35 }).observe(root.querySelector('.lv-demo__stage'));
+        } else {
+          start();
+        }
+      });
+    })();
+    </script>
+    <?php
+    return ob_get_clean();
 }
 
 /**
@@ -11048,6 +11223,27 @@ function livento_cc_tariff_styles() {
     .lv-lernpfade__card{padding:.9rem 1rem;border:1px solid #e3e8ea;border-radius:12px;background:#fff;border-left:4px solid #AAC42B}
     .lv-lernpfade__card strong{display:block;margin-bottom:.2rem;color:#004D33}
     .lv-lernpfade__card span{font-size:.92rem;color:#5c6a70}
+    /* v1.75.0: Bildschirm-Clips "So sieht das im System aus" */
+    .lv-demo{max-width:62rem;margin-top:2rem;scroll-margin-top:6rem}
+    .lv-demo h2{margin:0 0 .5rem}
+    .lv-demo__intro{margin:0 0 1rem;color:#5c6a70}
+    .lv-demo__tabs{display:flex;flex-wrap:wrap;gap:.5rem;margin:0 0 .75rem}
+    .lv-demo .lv-demo__tab{display:inline-flex;align-items:center;gap:.5rem;padding:.5rem .9rem;border:1px solid #e3e8ea;border-radius:999px;background:#fff;color:#004D33;font:inherit;font-weight:600;font-size:.95rem;cursor:pointer;line-height:1.2;text-transform:none;letter-spacing:normal;box-shadow:none}
+    .lv-demo .lv-demo__tab:hover{border-color:#AAC42B;background:#fff;color:#004D33}
+    .lv-demo .lv-demo__tab[aria-selected="true"]{background:#004D33;border-color:#004D33;color:#fff}
+    .lv-demo__num{display:inline-flex;align-items:center;justify-content:center;width:1.45rem;height:1.45rem;border-radius:50%;background:rgba(170,196,43,.25);font-size:.8rem}
+    .lv-demo__tab[aria-selected="true"] .lv-demo__num{background:#AAC42B;color:#004D33}
+    .lv-demo__tab:focus-visible,.lv-demo__full:focus-visible,.lv-demo__play:focus-visible{outline:3px solid #AAC42B;outline-offset:2px}
+    .lv-demo__stage{position:relative;margin:0;border:1px solid #e3e8ea;border-radius:14px;overflow:hidden;background:#eff1ee;box-shadow:0 10px 30px rgba(0,77,51,.08)}
+    .lv-demo__video{display:block;width:100%;height:auto;aspect-ratio:1440/900;background:#eff1ee}
+    .lv-demo .lv-demo__play{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);width:4.2rem;height:4.2rem;padding:0;border:0;border-radius:50%;background:#004D33;color:#fff;font-size:1.5rem;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+    .lv-demo .lv-demo__play[hidden]{display:none}
+    .lv-demo__bar{height:4px;background:#e3e8ea}
+    .lv-demo__bar span{display:block;height:100%;width:0;background:#AAC42B;transition:width .25s linear}
+    .lv-demo__cap{padding:.8rem 1rem;background:#fff;color:#334155;font-size:.95rem;line-height:1.5}
+    .lv-demo__more{margin:.5rem 0 0;text-align:right}
+    .lv-demo .lv-demo__full{border:0;background:none;color:#004D33;font:inherit;font-weight:600;text-decoration:underline;cursor:pointer;padding:.25rem;box-shadow:none}
+    @media(max-width:640px){.lv-demo .lv-demo__tab{font-size:.88rem;padding:.45rem .7rem}.lv-demo__cap{font-size:.9rem}}
     .lv-tarif-ablauf{max-width:48rem;margin-top:2rem}
     .lv-tarif-ablauf h2{margin:0 0 .75rem}
     .lv-steps{list-style:none;counter-reset:s;margin:0;padding:0;display:grid;gap:.75rem}

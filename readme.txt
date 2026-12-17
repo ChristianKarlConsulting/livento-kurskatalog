@@ -3,12 +3,17 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.74.0
+Stable tag: 1.75.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.75.0 =
+* CampusTicket-Seite: neuer Abschnitt "So sieht das im System aus" mit vier stummen Bildschirm-Clips aus Campus Connect (Team einplanen, Team im Blick, Lernen, Test und Zertifikat) zwischen den Lernpfaden und "So laeuft's ab".
+* Ein Player mit Reitern: startet erst im Sichtbereich (`preload="none"`), pausiert ausserhalb, spielt die Clips nacheinander; bei `prefers-reduced-motion` kein Autoplay, dafuer Bedienelemente.
+* Videos und Standbilder liegen in der Mediathek (`uploads/2026/12/campusticket-demo-*`); Liste ueber den Filter `livento_cc_demo_clips` aenderbar, leere Liste blendet den Abschnitt aus.
 
 = 1.74.0 =
 * Automatischer Nachfolge-Redirect fuer abgelaufene/abgesagte Kurstermine unter `/kurse/<slug>/`: Findet das Plugin einen Slug nicht mehr in `public_offerings` / `public_inquiry_courses`, sucht es automatisch den naechsten aktiven Folgetermin aus dem gecachten Katalog (301 fuer datierte/durchgangsbezogene Slugs, 302 fuer zeitlose Kurz-Slugs).
