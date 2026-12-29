@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.75.0
+ * Version:           1.76.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -139,6 +139,15 @@
  *          livento_cc_funding_labels()). Out-of-the-box vorbelegt mit „Anpassungsqualifizierung".
  *          HINWEIS: plugin-only — ein eigener Tag filtert nur Kurse, wenn Campus Connect denselben
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
+ *
+ * v1.76.0: Auffindbarkeit in Suche und KI-Antworten (Abschnitt 6e):
+ *          - Einheitlicher Markenname "LIVENTO Bildung" im Organisationsknoten aller Seiten,
+ *            Firmenname als legalName, Profile (Facebook, Instagram, LinkedIn) als sameAs.
+ *          - Course-Schema auf Themenseiten (KI-Fuehrerschein, Palliative Care, § 45, Betreuungs-
+ *            kraft, Pain Nurse) aus den aktuellen Katalogdaten.
+ *          - Shop-Produktseiten eines Kurses nennen die Kursseite als Canonical.
+ *          - Alte /fordermoglichkeit/-Adressen und tote Foerder-Links leiten weiter.
+ *          - Foerder-Hinweis: Bildungsgutschein nur noch bei AZAV-Massnahmen genannt.
  *
  * v1.75.0: CampusTicket-Seite: Abschnitt "So sieht das im System aus" mit vier stummen
  *          Bildschirm-Clips aus Campus Connect (Team einplanen, Team im Blick, Lernen,
@@ -721,6 +730,10 @@ if (!defined('LIVENTO_CC_PURGE_SECRET')) {
 
 // Anbietername (Schema.org provider + Footer).
 define('LIVENTO_CC_PROVIDER', 'Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)');
+
+// v1.76.0: Markenname fuer Schema.org — ueberall gleich, damit Suchmaschinen und KI-Systeme
+// die Einrichtung als EINE Einheit erkennen (und nicht mit gleichnamigen Firmen verwechseln).
+define('LIVENTO_CC_BRAND', 'LIVENTO Bildung');
 
 // GitHub-Repo fuer Auto-Updates (Plugin meldet Updates im WP-Dashboard wie jedes andere).
 // Format: https://github.com/USER/REPO/  · Leer = Auto-Update aus.
@@ -3073,6 +3086,164 @@ function livento_cc_jsonld_faq($o) {
 }
 
 /* ============================================================
+ * 6e. Auffindbarkeit ausserhalb der Kursseiten (v1.76.0)
+ * ============================================================ */
+
+/** Offizielle Profile der Einrichtung (dieselben, die im Footer verlinkt sind). */
+function livento_cc_org_profiles() {
+    return apply_filters('livento_cc_org_profiles', array(
+        'https://www.facebook.com/livento/',
+        'https://www.instagram.com/livento_bildung/',
+        'https://www.linkedin.com/company/livento-bildung/',
+    ));
+}
+
+/** Organisationsknoten von Rank Math vereinheitlichen: Marke, Firmenname, Profile. */
+function livento_cc_jsonld_brand($data) {
+    if (!is_array($data)) {
+        return $data;
+    }
+    $id = livento_cc_org_node()['@id'];
+    foreach ($data as $k => $piece) {
+        if (!is_array($piece) || ($piece['@id'] ?? '') !== $id || empty($piece['@type'])) {
+            continue;
+        }
+        $same = array_merge((array) ($piece['sameAs'] ?? array()), livento_cc_org_profiles());
+        $data[$k]['name']      = LIVENTO_CC_BRAND;
+        $data[$k]['legalName'] = LIVENTO_CC_PROVIDER;
+        $data[$k]['sameAs']    = array_values(array_unique(array_filter($same)));
+    }
+    return $data;
+}
+add_filter('rank_math/json_ld', 'livento_cc_jsonld_brand', 120);
+
+/** Themenseite (WordPress-Slug) => Slug-Anfaenge der zugehoerigen Kurse. */
+function livento_cc_topic_page_courses() {
+    return apply_filters('livento_cc_topic_page_courses', array(
+        'ki-fuehrerschein'              => array('ki-fuehrerschein-basic'),
+        'palliative-care-weiterbildung' => array('palliative-care-fachweiterbildung'),
+        'pflegekurse-leiten'            => array('pflegeberater-pflegekurs-nach-45-sgb-xi'),
+        'betreuungskraft-werden'        => array('betreuungskraft-nach-53b-sgb-xi'),
+        'pain-nurse-werden'             => array('pain-nursing-schmerzmanagement'),
+    ));
+}
+
+/** Naechster buchbarer Durchgang zu einem Slug-Anfang, sonst null. */
+function livento_cc_topic_offering($prefixes, $offerings) {
+    $best = null;
+    foreach ($offerings as $o) {
+        $slug = (string) ($o['slug'] ?? '');
+        $hit  = false;
+        foreach ($prefixes as $prefix) {
+            if ($slug === $prefix || strpos($slug, $prefix . '-') === 0) {
+                $hit = true;
+                break;
+            }
+        }
+        if (!$hit) {
+            continue;
+        }
+        $start = !empty($o['start_datetime']) ? (string) $o['start_datetime'] : '9999';
+        if ($start < gmdate('Y-m-d')) {
+            continue;
+        }
+        if ($best === null || $start < $best[0]) {
+            $best = array($start, $o);
+        }
+    }
+    return $best ? $best[1] : null;
+}
+
+/** Course-Schema auf der Themenseite; die Course-URL ist die kanonische Kursseite. */
+add_filter('rank_math/json_ld', function ($data) {
+    if (!is_array($data) || !is_page()) {
+        return $data;
+    }
+    $map  = livento_cc_topic_page_courses();
+    $slug = (string) get_post_field('post_name', get_queried_object_id());
+    if (empty($map[$slug]) || isset($data['livento_course'])) {
+        return $data;
+    }
+    $o = livento_cc_topic_offering($map[$slug], livento_cc_get_offerings());
+    if ($o) {
+        $course = livento_cc_jsonld_course($o, livento_cc_detail_url(livento_cc_canonical_slug($o)));
+        unset($course['@context']);
+        $data['livento_course'] = $course;
+    }
+    return $data;
+}, 110);
+
+/**
+ * Kursseite zu einem Shop-Produkt. Zuordnung ueber die Produkt-ID im Buchungslink
+ * (?add-to-cart=ID), nicht ueber Namen — Merch-Artikel und Tickets bleiben unberuehrt.
+ */
+function livento_cc_course_url_for_product($product_id, $offerings) {
+    foreach ($offerings as $o) {
+        $query = (string) wp_parse_url((string) ($o['wc_checkout_url'] ?? ''), PHP_URL_QUERY);
+        parse_str($query, $args);
+        if (!empty($o['slug']) && !empty($args['add-to-cart']) && (int) $args['add-to-cart'] === (int) $product_id) {
+            return livento_cc_detail_url(livento_cc_canonical_slug($o));
+        }
+    }
+    return '';
+}
+
+function livento_cc_product_canonical($url) {
+    if (!function_exists('is_product') || !is_product()) {
+        return $url;
+    }
+    $course_url = livento_cc_course_url_for_product(get_queried_object_id(), livento_cc_get_offerings());
+    return $course_url !== '' ? $course_url : $url;
+}
+add_filter('rank_math/frontend/canonical', 'livento_cc_product_canonical', 20);
+add_filter('rank_math/opengraph/url', 'livento_cc_product_canonical', 20);
+
+/**
+ * Alte Foerder-Adressen => Slug des heutigen Foerderprogramms ('' = Uebersicht).
+ * Nur Adressen mit eindeutigem Gegenstueck oder solche, die heute 404 liefern. Programme ohne
+ * Gegenstueck (Aufstiegs-BAfoeG, Hessen, Niedersachsen, Saarland, RLP 2030, SAB direkt) bleiben stehen.
+ */
+function livento_cc_old_foerder_paths() {
+    return array(
+        'fordermoglichkeit/baden-wuerttemberg-fachkraefteoffensive-pflege' => 'fachkraefteoffensive-pflege-bw',
+        'fordermoglichkeit/berufliche-weiterbildung-individuell-berufsbezogene-weiterbildung' => 'individuell-berufsbezogene-weiterbildung-sachsen',
+        'fordermoglichkeit/bildungsgutschein-agentur-fuer-arbeit' => 'bildungsgutschein',
+        'fordermoglichkeit/bildungsscheck-mecklenburg-vorpommern' => 'bildungsscheck-unternehmen-mv',
+        'fordermoglichkeit/meisterbonus-sachsen' => 'meisterbonus-sachsen',
+        'fordermoglichkeit/qualifizierungschancengesetz-foerderung-fuer-beschaeftigte' => 'qualifizierungschancengesetz',
+        'fordermoglichkeit/qualifizierungsgeld' => 'qualifizierungsgeld',
+        'fordermoglichkeit/qualischeck' => 'qualischeck-rlp',
+        'fordermoglichkeit/weiterbildungsstipendium-sbb' => 'weiterbildungsstipendium',
+        'fordermoglichkeit/bildungsscheck-nrw-2-0' => 'bildungsscheck-nrw',
+        'fordermoglichkeit/weiterbildungsbonus-schleswig-holstein-aktualisiert-2026' => 'weiterbildungsbonus-sh',
+        'fordermoglichkeit/esf-foerderprogramm-fachkurse' => '',
+        'fordermoglichkeit/weiterbildungsfoerderung-fuer-pflegekraefte-pflegeversicherung' => '',
+        'fördermöglichkeiten' => '',
+    );
+}
+
+/** Ziel-URL zu einem alten Foerder-Pfad oder '' (kein Treffer). */
+function livento_cc_old_foerder_target($path) {
+    $path = trim(rawurldecode((string) $path), '/');
+    $map  = livento_cc_old_foerder_paths();
+    if (!array_key_exists($path, $map)) {
+        return '';
+    }
+    // Ziel nur, wenn es das Programm (noch) gibt — sonst Uebersicht statt neuer 404.
+    return ($map[$path] !== '' && livento_cc_foerder_get($map[$path]))
+        ? livento_cc_foerder_url($map[$path])
+        : livento_cc_foerder_list_url();
+}
+
+add_action('template_redirect', function () {
+    if (is_admin() || empty($_SERVER['REQUEST_URI'])) return;
+    $target = livento_cc_old_foerder_target(wp_parse_url(wp_unslash($_SERVER['REQUEST_URI']), PHP_URL_PATH));
+    if ($target === '') return;
+    wp_redirect($target, 301, 'Livento Kurskatalog');
+    exit;
+}, 0);
+
+/* ============================================================
  * 7. Shortcode + Rendering
  * ============================================================ */
 
@@ -4338,6 +4509,30 @@ function livento_cc_bg_section_html($o) {
     return $out . '</div>';
 }
 
+/**
+ * v1.76.0: Foerder-Satz fuer Kurse OHNE AZAV-Zulassung.
+ * Nennt nur die am Kurs hinterlegten Wege. Bildungsgutschein und QCG (§ 82 SGB III) setzen eine
+ * zugelassene Massnahme voraus und werden hier deshalb nie genannt; Selbstzahler und
+ * Ratenzahlung sind keine Foerderung.
+ */
+function livento_cc_foerder_hint_text($o) {
+    $skip   = array('azav_bildungsgutschein', 'qcg', 'selbstzahler', 'ratenzahlung');
+    $labels = livento_cc_funding_labels();
+    $names  = array();
+    foreach ((array) ($o['funding'] ?? array()) as $slug) {
+        if (!in_array($slug, $skip, true) && !empty($labels[$slug])) {
+            $names[] = $labels[$slug];
+        }
+    }
+    $names = array_slice(array_values(array_unique($names)), 0, 3);
+    if (empty($names)) {
+        return 'Ob es für diesen Kurs eine Förderung gibt, hängt von deiner Situation ab.';
+    }
+    $last = array_pop($names);
+    return 'Mögliche Förderwege für diesen Kurs: '
+         . (empty($names) ? $last : implode(', ', $names) . ' oder ' . $last) . '.';
+}
+
 /** Foerder-Chip am Preis. Leerer String, wenn nicht foerderrelevant. */
 function livento_cc_foerder_hint_html($o) {
     if (!livento_cc_is_foerderbar($o)) {
@@ -4560,7 +4755,7 @@ function livento_cc_factbox_html($o) {
               . '</div>';
     } elseif (livento_cc_is_foerderbar($o)) {
         $out .= '<div class="lvk-fb-foerder">'
-              . '<p class="lvk-fb-foerder-txt">Dieser Kurs ist ggf. förderfähig – z. B. über Bildungsgutschein oder Bildungsurlaub.</p>'
+              . '<p class="lvk-fb-foerder-txt">' . esc_html(livento_cc_foerder_hint_text($o)) . '</p>'
               . '<a class="lvk-fb-foerderlink" href="' . esc_url(livento_cc_foerder_list_url()) . '">Förderung in 2 Minuten prüfen →</a>'
               . '</div>';
     }
@@ -6178,7 +6373,8 @@ function livento_cc_org_node($full = false) {
     $node = array('@id' => 'https://livento-bildung.de/#organization');
     if ($full) {
         $node['@type'] = 'EducationalOrganization';
-        $node['name']  = LIVENTO_CC_PROVIDER;
+        $node['name']  = LIVENTO_CC_BRAND;
+        $node['legalName'] = LIVENTO_CC_PROVIDER;
         $node['url']   = 'https://livento-bildung.de';
     }
     return $node;

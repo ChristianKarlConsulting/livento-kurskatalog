@@ -3,12 +3,19 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.75.0
+Stable tag: 1.76.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.76.0 =
+* Schema.org: einheitlicher Name "LIVENTO Bildung" im Organisationsknoten aller Seiten, Firmenname als `legalName`, Facebook/Instagram/LinkedIn als `sameAs`.
+* Schema.org: Course-Daten auf den Themenseiten KI-Fuehrerschein, Palliative Care, Pflegekurse leiten, Betreuungskraft und Pain Nurse, automatisch aus dem Katalog (Filter `livento_cc_topic_page_courses`).
+* Shop-Produktseiten von Kursen nennen die Kursseite als Canonical (Zuordnung ueber die Produkt-ID im Buchungslink; Merch und Tickets unveraendert).
+* 301-Weiterleitungen fuer alte `/fordermoglichkeit/`-Adressen und vier tote Foerder-Links.
+* Foerder-Hinweis auf Kursen ohne AZAV-Zulassung nennt nur noch die hinterlegten Wege, nicht mehr pauschal den Bildungsgutschein.
 
 = 1.75.0 =
 * CampusTicket-Seite: neuer Abschnitt "So sieht das im System aus" mit vier stummen Bildschirm-Clips aus Campus Connect (Team einplanen, Team im Blick, Lernen, Test und Zertifikat) zwischen den Lernpfaden und "So laeuft's ab".
