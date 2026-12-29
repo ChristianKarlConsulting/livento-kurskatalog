@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.76.0
+ * Version:           1.77.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -139,6 +139,11 @@
  *          livento_cc_funding_labels()). Out-of-the-box vorbelegt mit „Anpassungsqualifizierung".
  *          HINWEIS: plugin-only — ein eigener Tag filtert nur Kurse, wenn Campus Connect denselben
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
+ *
+ * v1.77.0: „Mit Bildungsgutschein vormerken“ auf der Kursdetailseite: unverbindliches Formular
+ *          statt Kasse, nur bei Kursen mit AZAV-Flag UND gepflegter Massnahmenummer
+ *          (livento_cc_can_vormerken). REST /livento/v1/vormerkung → E-Mail an die Adresse aus
+ *          Einstellungen → Ansprechpartner. Keine Bestellung, keine Speicherung in WordPress.
  *
  * v1.76.0: Auffindbarkeit in Suche und KI-Antworten (Abschnitt 6e):
  *          - Einheitlicher Markenname "LIVENTO Bildung" im Organisationsknoten aller Seiten,
@@ -4425,8 +4430,10 @@ function livento_cc_cta_buttons($o, $variant = 'top') {
     $out .= '<a class="lvk-cta' . ($on_dark ? ' lvk-cta-on-dark' : '') . '" href="'
           . esc_url($o['wc_checkout_url']) . '" rel="nofollow">Jetzt Platz sichern</a>';
     if ($on_dark) {
-        $out .= '<a class="lvk-cta-secondary lvk-on-dark" href="'
-              . esc_url(livento_cc_foerder_list_url()) . '">Förderung prüfen</a>';
+        $out .= livento_cc_can_vormerken($o)
+              ? '<a class="lvk-cta-secondary lvk-on-dark" href="#vormerken">Mit Bildungsgutschein vormerken</a>'
+              : '<a class="lvk-cta-secondary lvk-on-dark" href="'
+                . esc_url(livento_cc_foerder_list_url()) . '">Förderung prüfen</a>';
     } else {
         $beratung = livento_cc_beratung_url();
         if ($beratung !== '') {
@@ -4506,7 +4513,241 @@ function livento_cc_bg_section_html($o) {
           . '<a class="lvk-bg-link" href="' . esc_url(livento_cc_bg_hub_url()) . '">Alles zum Bildungsgutschein →</a>'
           . '<a class="lvk-cta-secondary" href="' . esc_url($beratung) . '">Kostenlose Beratung</a>'
           . '</p>';
+    $out .= livento_cc_vormerken_html($o);
     return $out . '</div>';
+}
+
+/* ============================================================
+ * v1.77.0: „Mit Bildungsgutschein vormerken“ — unverbindliche Vormerkung statt Kasse.
+ * ============================================================ */
+
+/**
+ * Darf der Kurs vorgemerkt werden? Nur mit AZAV-Flag UND gepflegter Massnahmenummer: Die Nummer
+ * belegt die Zulassung. Anfragekurse haben ihr eigenes Formular, begonnene Kurse fallen weg.
+ */
+function livento_cc_can_vormerken($o) {
+    if (!livento_cc_is_bildungsgutschein($o) || trim((string) ($o['azav_massnahmenummer'] ?? '')) === '') {
+        return false;
+    }
+    if (livento_cc_is_on_request($o) || empty($o['slug'])) {
+        return false;
+    }
+    $start = !empty($o['start_datetime']) ? strtotime((string) $o['start_datetime']) : false;
+    return $start === false || $start > time();
+}
+
+/** Auswahl „Stand des Bildungsgutscheins“ (freiwillig). */
+function livento_cc_vormerken_stand() {
+    return array(
+        'liegt_vor' => 'liegt mir vor',
+        'beantragt' => 'ist beantragt',
+        'offen'     => 'habe ich noch nicht beantragt',
+    );
+}
+
+/** Formular im Abschnitt „Foerderung mit Bildungsgutschein“. */
+function livento_cc_vormerken_html($o) {
+    if (!livento_cc_can_vormerken($o)) {
+        return '';
+    }
+    ob_start(); ?>
+    <div class="lvk-vm" id="vormerken">
+        <h3>Mit Bildungsgutschein vormerken</h3>
+        <p class="lv-inq__lead">Sag uns, dass du mit Bildungsgutschein teilnehmen möchtest<?php
+            echo !empty($o['start_datetime']) ? ' (Start: ' . esc_html(livento_cc_fmt_date($o['start_datetime'])) . ')' : '';
+        ?>. Wir melden uns und besprechen mit dir die nächsten Schritte. Die Vormerkung ist unverbindlich: Du bestellst nichts und bezahlst nichts.</p>
+        <form class="lv-inq-form lvk-vm-form" method="post" novalidate
+              data-endpoint="<?php echo esc_url(rest_url('livento/v1/vormerkung')); ?>"
+              data-slug="<?php echo esc_attr((string) $o['slug']); ?>"
+              data-title="<?php echo esc_attr((string) $o['title']); ?>">
+            <div class="lv-inq-grid">
+                <label class="lv-inq-field">
+                    <span>Vorname *</span>
+                    <input type="text" name="first_name" autocomplete="given-name" maxlength="100" required>
+                </label>
+                <label class="lv-inq-field">
+                    <span>Nachname *</span>
+                    <input type="text" name="last_name" autocomplete="family-name" maxlength="100" required>
+                </label>
+                <label class="lv-inq-field">
+                    <span>E-Mail *</span>
+                    <input type="email" name="email" autocomplete="email" maxlength="200" required>
+                </label>
+                <label class="lv-inq-field">
+                    <span>Telefon (optional)</span>
+                    <input type="tel" name="phone" autocomplete="tel" maxlength="50">
+                </label>
+                <label class="lv-inq-field lv-inq-field--wide">
+                    <span>Mein Bildungsgutschein (optional)</span>
+                    <select name="voucher_status">
+                        <option value="">keine Angabe</option>
+                        <?php foreach (livento_cc_vormerken_stand() as $wert => $text) : ?>
+                        <option value="<?php echo esc_attr($wert); ?>"><?php echo esc_html($text); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+            </div>
+
+            <?php // Honeypot — fuer Menschen unsichtbar. ?>
+            <div class="lvk-hp" aria-hidden="true">
+                <input type="text" name="hp_field" tabindex="-1" autocomplete="off">
+            </div>
+
+            <label class="lv-inq-consent">
+                <input type="checkbox" name="privacy_ack" value="1" required>
+                <span>Ich habe die <a href="<?php echo esc_url(livento_cc_privacy_url()); ?>" target="_blank" rel="noopener">Datenschutzhinweise</a> zur Kenntnis genommen. *</span>
+            </label>
+
+            <p class="lv-inq-err" role="alert" hidden></p>
+            <button type="submit" class="lvk-cta">Unverbindlich vormerken</button>
+            <p class="lv-inq__small">* Pflichtfelder. Wir nutzen deine Angaben nur, um deine Vormerkung zu bearbeiten. Bitte schick uns hier keine Unterlagen und keine Kundennummer.</p>
+        </form>
+        <p class="lv-inq-ok" role="status" tabindex="-1" hidden>Danke, deine Vormerkung ist da. Wir melden uns bei dir. Fest angemeldet bist du damit noch nicht.</p>
+    </div>
+    <?php
+    return ob_get_clean() . livento_cc_vormerken_js();
+}
+
+/** Absenden. Erfolg erst nach bestaetigter Uebergabe der E-Mail. */
+function livento_cc_vormerken_js() {
+    static $done = false;
+    if ($done) { return ''; }
+    $done = true;
+    return <<<'JS'
+<script>
+(function(){
+  var form=document.querySelector('.lvk-vm-form');
+  if(!form) return;
+  var err=form.querySelector('.lv-inq-err');
+  var ok=form.parentNode.querySelector('.lv-inq-ok');
+  var btn=form.querySelector('button[type=submit]');
+  var busy=false;
+  function fail(msg){ err.textContent=msg; err.hidden=false; }
+
+  form.addEventListener('submit', function(e){
+    e.preventDefault();
+    if(busy) return;
+    err.hidden=true;
+    var g=function(n){ return String(form.querySelector('[name="'+n+'"]').value||'').trim(); };
+
+    if(!g('first_name')||!g('last_name')) return fail('Bitte Vor- und Nachnamen angeben.');
+    if(!/.+@.+\..+/.test(g('email'))) return fail('Bitte eine gültige E-Mail-Adresse angeben.');
+    if(!form.querySelector('[name=privacy_ack]').checked) return fail('Bitte die Kenntnisnahme der Datenschutzhinweise bestätigen.');
+
+    busy=true; btn.disabled=true; btn.textContent='Wird gesendet …';
+    fetch(form.getAttribute('data-endpoint'),{
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
+        slug:form.getAttribute('data-slug'),
+        first_name:g('first_name'), last_name:g('last_name'), email:g('email'), phone:g('phone'),
+        voucher_status:g('voucher_status'), hp_field:g('hp_field'), privacy_ack:true
+      })
+    }).then(function(r){
+      return r.json().catch(function(){ return null; });
+    }).then(function(j){
+      if(!j||j.ok!==true){ throw new Error((j&&j.message)||''); }
+      try{ window.dataLayer=window.dataLayer||[];
+        window.dataLayer.push({event:'generate_lead',lead_type:'vormerkung',lead_source:'kursseite',course_title:form.getAttribute('data-title')}); }catch(_e){}
+      form.hidden=true; ok.hidden=false; ok.focus();
+    }).catch(function(ex){
+      busy=false; btn.disabled=false; btn.textContent='Unverbindlich vormerken';
+      var eigene=ex&&ex.name==='Error'&&ex.message;
+      fail(eigene||'Die Vormerkung konnte nicht gesendet werden. Bitte versuch es später noch einmal.');
+    });
+  });
+})();
+</script>
+JS;
+}
+
+/** REST-Endpunkt. Den Kurs und die Zulassung prueft der Server selbst ueber den Slug. */
+add_action('rest_api_init', function () {
+    register_rest_route('livento/v1', '/vormerkung', array(
+        'methods'             => 'POST',
+        'callback'            => 'livento_cc_rest_vormerkung',
+        'permission_callback' => '__return_true',
+    ));
+});
+function livento_cc_rest_vormerkung($req) {
+    $p = $req->get_json_params();
+    if (!is_array($p)) { $p = array(); }
+    $antwort = function ($ok, $message = '') {
+        return new WP_REST_Response($ok ? array('ok' => true) : array('ok' => false, 'message' => $message), 200);
+    };
+    $feld = function ($name, $max) use ($p) {
+        return isset($p[$name]) && is_scalar($p[$name]) ? mb_substr(sanitize_text_field((string) $p[$name]), 0, $max) : '';
+    };
+
+    if (!empty($p['hp_field'])) {
+        return $antwort(true);
+    }
+    $first = $feld('first_name', 100);
+    $last  = $feld('last_name', 100);
+    $email = sanitize_email($feld('email', 200));
+    if ($first === '' || $last === '') {
+        return $antwort(false, 'Bitte Vor- und Nachnamen angeben.');
+    }
+    if (!is_email($email)) {
+        return $antwort(false, 'Bitte eine gültige E-Mail-Adresse angeben.');
+    }
+    if (empty($p['privacy_ack'])) {
+        return $antwort(false, 'Bitte die Kenntnisnahme der Datenschutzhinweise bestätigen.');
+    }
+    $o = livento_cc_get_offering($feld('slug', 200));
+    if (!$o || !livento_cc_can_vormerken($o)) {
+        return $antwort(false, 'Für diesen Kurs ist gerade keine Vormerkung möglich. Bitte melde dich direkt bei uns.');
+    }
+
+    // Eine Vormerkung je E-Mail und Kurs und Tag. Die Sperre je IP antwortet ehrlich mit einem
+    // Fehler: In einer Beratungsstelle teilen sich viele eine IP, stiller Erfolg verloere Leute.
+    $ip       = isset($_SERVER['REMOTE_ADDR']) ? sanitize_text_field(wp_unslash($_SERVER['REMOTE_ADDR'])) : '';
+    $ip_key   = 'lvk_vm_ip_' . md5($ip);
+    $mail_key = 'lvk_vm_mail_' . md5(strtolower($email) . '|' . $o['slug']);
+    if (get_transient($mail_key)) {
+        return $antwort(true);
+    }
+    $k     = livento_cc_kontakt();
+    $tel   = trim((string) $k['telefon']);
+    $sonst = $tel !== '' ? ' Bitte ruf uns an: ' . $tel . '.' : ' Bitte versuch es später noch einmal.';
+    $hits  = (int) get_transient($ip_key);
+    if ($hits >= 10) {
+        return $antwort(false, 'Gerade sind zu viele Vormerkungen eingegangen.' . $sonst);
+    }
+    set_transient($ip_key, $hits + 1, HOUR_IN_SECONDS);
+
+    $an = sanitize_email((string) $k['email']);
+    if (!is_email($an)) {
+        $an = (string) get_option('admin_email');
+    }
+    $stand   = livento_cc_vormerken_stand();
+    $status  = $feld('voucher_status', 20);
+    $telefon = $feld('phone', 50);
+    $titel   = trim(wp_strip_all_tags((string) $o['title']));
+    $zeilen  = array(
+        'Neue Vormerkung mit Bildungsgutschein (unverbindlich, keine Bestellung)',
+        '',
+        'Kurs: ' . $titel,
+        'Kurs-Nr.: ' . (!empty($o['course_number']) ? $o['course_number'] : 'nicht hinterlegt'),
+        'Start: ' . (!empty($o['start_datetime']) ? livento_cc_fmt_date($o['start_datetime']) : 'nicht hinterlegt'),
+        'Maßnahme-Nr.: ' . $o['azav_massnahmenummer'],
+        '',
+        'Name: ' . $first . ' ' . $last,
+        'E-Mail: ' . $email,
+        'Telefon: ' . ($telefon !== '' ? $telefon : 'keine Angabe'),
+        'Bildungsgutschein: ' . (isset($stand[$status]) ? $stand[$status] : 'keine Angabe'),
+        '',
+        'Kursseite: ' . livento_cc_detail_url($o['slug']),
+        'Antworten auf diese E-Mail gehen direkt an die Person.',
+    );
+    $gesendet = wp_mail($an, 'Vormerkung mit Bildungsgutschein: ' . $titel, implode("\n", $zeilen), array(
+        'Content-Type: text/plain; charset=UTF-8',
+        'Reply-To: ' . $email,
+    ));
+    if (!$gesendet) {
+        error_log('[livento] Vormerkung: E-Mail konnte nicht uebergeben werden (Kurs ' . $o['slug'] . ').');
+        return $antwort(false, 'Die Vormerkung konnte nicht gesendet werden.' . $sonst);
+    }
+    set_transient($mail_key, 1, DAY_IN_SECONDS);
+    return $antwort(true);
 }
 
 /**
@@ -4771,6 +5012,11 @@ function livento_cc_factbox_html($o) {
     } elseif (livento_cc_is_on_request($o)) {
         // v1.52.0: Anfragekurs — kein Checkout, das Formular steht weiter unten.
         $out .= '<a class="lvk-cta lvk-fb-cta" href="#kursanfrage">' . (livento_cc_is_self_learning($o) ? 'Kurs anfragen' : 'Termin anfragen') . '</a>';
+    }
+    // v1.77.0: Wer mit Bildungsgutschein kommt, soll nicht in der Kasse landen.
+    if (livento_cc_can_vormerken($o)) {
+        $out .= '<a class="lvk-cta-secondary lvk-fb-cta2" href="#vormerken">Mit Bildungsgutschein vormerken</a>'
+              . '<p class="lvk-vm-hint">Unverbindlich, ohne Bestellung und ohne Zahlung.</p>';
     }
     $out .= '<a class="lvk-cta-secondary lvk-fb-cta2" href="' . esc_url($beratung) . '">Unsicher? Kostenlose Beratung</a>';
     $out .= '</div>';
@@ -7010,6 +7256,13 @@ function livento_cc_styles() {
 .lvk button.lvk-bx-row:focus:not(:focus-visible){box-shadow:none!important}
 .lvk button.lvk-bx-row.on,.lvk button.lvk-bx-row.on:hover,.lvk button.lvk-bx-row.on:focus,.lvk button.lvk-bx-row.on:active{background:#f3f8ee!important;color:#1b3a2b!important;border-color:var(--lvk-green)!important;box-shadow:inset 0 0 0 1px var(--lvk-green)!important}
 .lvk-hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
+/* v1.77.0: Vormerkung mit Bildungsgutschein */
+.lvk-vm{scroll-margin-top:90px;margin:18px 0 0;padding:16px 18px 18px;background:#fff;border:1px solid #d9e8cc;border-radius:12px}
+.lvk-vm h3{margin:0 0 .5rem}
+.lvk-vm [hidden]{display:none!important}
+.lvk-vm .lv-inq-field select{height:auto;line-height:1.5;padding:.5rem .7rem;border:1px solid #d5dcdf;border-radius:9px;font-size:.97rem;color:#20343c;background:#fff;font-family:inherit}
+.lvk-vm .lv-inq-field select:focus{outline:2px solid #004D33;outline-offset:1px}
+.lvk .lvk-vm-hint{margin:-2px 0 4px!important;line-height:1.4;font-size:.84rem;color:#475569;text-align:center}
 /* v1.52.0: Anfragekurse — Badge, Box „Naechster Termin", Anfrageformular */
 .lvk .lvk-badge-anfrage{background:#fff7e6;color:#8a5a00;border-color:#f0d9a8}
 /* v1.56.0: Bildungsgutschein — Badge, Abschnitt auf der Kursseite, Kursliste der Hub-Seite */

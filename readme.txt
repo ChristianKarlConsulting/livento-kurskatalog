@@ -3,12 +3,16 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.76.0
+Stable tag: 1.77.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.77.0 =
+* Kursdetailseite: neuer Knopf "Mit Bildungsgutschein vormerken" (Faktenbox und Abschlussblock) mit unverbindlichem Formular im Foerder-Abschnitt. Keine Bestellung, keine Zahlung. Erscheint nur bei Kursen mit AZAV-Zulassung und gepflegter Massnahmenummer, deren Start in der Zukunft liegt.
+* Die Vormerkung geht per E-Mail an die Adresse aus Einstellungen -> Ansprechpartner; WordPress speichert sie nicht. Pflichtangaben: Name und E-Mail.
 
 = 1.76.0 =
 * Schema.org: einheitlicher Name "LIVENTO Bildung" im Organisationsknoten aller Seiten, Firmenname als `legalName`, Facebook/Instagram/LinkedIn als `sameAs`.
