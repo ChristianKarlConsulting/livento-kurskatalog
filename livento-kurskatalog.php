@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.79.0
+ * Version:           1.80.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -139,6 +139,10 @@
  *          livento_cc_funding_labels()). Out-of-the-box vorbelegt mit „Anpassungsqualifizierung".
  *          HINWEIS: plugin-only — ein eigener Tag filtert nur Kurse, wenn Campus Connect denselben
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
+ *
+ * v1.80.0: Banner auf den Kursbildern der Karten wie in der Kursansicht von Campus Connect:
+ *          gepflegte Banner (public_badges, z. B. „Beliebt“), Verfuegbarkeit (nur wenn am Kurs
+ *          eingeschaltet) und „NEU“ (90 Tage nach Veroeffentlichung).
  *
  * v1.79.0: „Mit Bildungsgutschein vormerken“ auf der Kursdetailseite: unverbindliches Formular
  *          statt Kasse, bei allen Termin-Kursen mit AZAV-Flag, auch ohne Massnahmenummer
@@ -1287,7 +1291,7 @@ function livento_cc_get_offerings() {
         'public_image_url', 'public_image_ai_generated', 'public_price', 'is_vat_exempt', 'start_datetime', 'end_datetime',
         'site_name', 'site_city', 'format', 'level', 'is_azav_relevant', 'rbp_points',
         'duration_minutes', 'course_number', 'published_at', 'max_participants', 'enrolled_count',
-        'show_availability_indicator', 'wc_checkout_url', 'is_free',
+        'show_availability_indicator', 'public_badges', 'wc_checkout_url', 'is_free',
         // Filter-Dimensionen:
         'audience', 'funding', 'recognition', 'methodology', 'topics',
         // Sortierung:
@@ -4230,6 +4234,51 @@ function livento_cc_ki_text() {
     return (string) apply_filters('livento_cc_ki_text', 'KI-generiert');
 }
 
+/** v1.80.0: Waehlbare Banner. Gespiegelt aus courseBadges.ts (Campus Connect): Text, Zeichen, Farbe. */
+function livento_cc_banner_defs() {
+    return array(
+        'popular'     => array('Beliebt', '❤️', '#e11d48'),
+        'top'         => array('Top-Kurs', '🔥', '#c2410c'),
+        'recommended' => array('Empfehlung', '🎓', '#2563eb'),
+        'limited'     => array('Wenige Plätze', '⚠️', '#b45309'),
+        'updated'     => array('Überarbeitet', '🆕', '#7c3aed'),
+        'soon'        => array('Bald verfügbar', '📅', '#0e7490'),
+        'premium'     => array('Premium', '💎', '#7e22ce'),
+        'azav'        => array('AZAV-zertifiziert', '🏅', '#0f766e'),
+    );
+}
+
+/**
+ * v1.80.0: Banner ueber dem Kursbild. Links die gepflegten, rechts Verfuegbarkeit und „NEU“.
+ * Fasst die Karte mehrere Termine zusammen, steht „Ausgebucht“ nur, wenn alle voll sind.
+ */
+function livento_cc_card_banner($o, $members) {
+    $defs  = livento_cc_banner_defs();
+    $links = '';
+    foreach ((array) ($o['public_badges'] ?? array()) as $id) {
+        if (is_string($id) && isset($defs[$id])) {
+            $links .= '<span class="lvk-ban" style="background:' . $defs[$id][2] . '"><span aria-hidden="true">'
+                . $defs[$id][1] . '</span> ' . esc_html($defs[$id][0]) . '</span>';
+        }
+    }
+    $rechts = '';
+    if (!empty($o['show_availability_indicator'])) {
+        $status = livento_cc_derive_availability($o['enrolled_count'] ?? 0, $o['max_participants'] ?? null);
+        $frei   = array_filter($members, function ($m) {
+            return livento_cc_derive_availability($m['enrolled_count'] ?? 0, $m['max_participants'] ?? null) !== 'ausgebucht';
+        });
+        if ($status !== 'ausgebucht' || empty($frei)) {
+            $rechts .= '<span class="lvk-ban lvk-ban-' . esc_attr($status) . '">' . esc_html(livento_cc_availability_labels()[$status]) . '</span>';
+        }
+    }
+    $seit = !empty($o['published_at']) ? strtotime((string) $o['published_at']) : false;
+    if ($seit !== false && time() - $seit <= 90 * DAY_IN_SECONDS) {
+        $rechts .= '<span class="lvk-ban lvk-ban-neu">NEU</span>';
+    }
+    return ($links !== '' ? '<span class="lvk-bans">' . $links . '</span>' : '')
+        . ($rechts !== '' ? '<span class="lvk-bans lvk-bans-r">' . $rechts . '</span>' : '');
+}
+
 /**
  * Eine Kurskarte. v1.58.0: $members = alle Termine derselben Gruppe (inkl. $o, nach Start
  * sortiert). Die data-Attribute fuer den Filter tragen dann die Werte ALLER Termine
@@ -4264,6 +4313,7 @@ function livento_cc_render_card($o, $members = array()) {
     if (!empty($o['public_image_url'])) {
         $img = '<a href="' . esc_url($url ?: '#') . '" class="lvk-card-img">'
             . '<img src="' . esc_url($o['public_image_url']) . '" alt="' . esc_attr($o['title']) . '" loading="lazy">'
+            . livento_cc_card_banner($o, $members)
             . livento_cc_ki_plakette($o) . '</a>';
     }
 
@@ -7123,6 +7173,15 @@ function livento_cc_styles() {
    hellem Ring — ohne den Ring verschwindet Petrol auf gruenstichigen Motiven,
    und Pflegebilder sind das oft. */
 .lvk-card-img{position:relative;display:block}
+/* v1.80.0: Banner auf dem Kartenbild */
+.lvk-bans{position:absolute;top:8px;left:8px;z-index:2;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.lvk-bans-r{left:auto;right:8px;align-items:flex-end}
+.lvk-ban{display:inline-block;padding:3px 9px;border-radius:999px;color:#fff;font-size:11px;font-weight:600;line-height:1.35;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.lvk-bans-r .lvk-ban{border-radius:4px}
+.lvk-ban-verfuegbar{background:#15803d}
+.lvk-ban-wenige_plaetze{background:#b45309}
+.lvk-ban-ausgebucht{background:#1f2937}
+.lvk-ban-neu{background:#b9dc4f;color:#004D33}
 .lvk-ki-wrap{position:relative;display:inline-block;max-width:100%;line-height:0;margin:16px 0}
 .lvk-ki-wrap .lvk-hero{margin:0}
 .lvk-ki{position:absolute;right:.85em;bottom:.85em;z-index:2;box-sizing:border-box;display:inline-block;padding:.4em .9em;border-radius:999px;background:rgba(0,77,51,.95);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:12px;font-weight:600;line-height:1.4;letter-spacing:.01em;white-space:nowrap;box-shadow:0 1px 5px rgba(0,0,0,.28);pointer-events:none;text-decoration:none}
