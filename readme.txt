@@ -11,7 +11,7 @@ Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 == Changelog ==
 
 = 1.77.0 =
-* Kursdetailseite: neuer Knopf "Mit Bildungsgutschein vormerken" (Faktenbox und Abschlussblock) mit unverbindlichem Formular im Foerder-Abschnitt. Keine Bestellung, keine Zahlung. Erscheint nur bei Kursen mit AZAV-Zulassung und gepflegter Massnahmenummer, deren Start in der Zukunft liegt.
+* Kursdetailseite: neuer Knopf "Mit Bildungsgutschein vormerken" (Faktenbox und Abschlussblock) mit unverbindlichem Formular im Foerder-Abschnitt. Keine Bestellung, keine Zahlung. Erscheint nur bei Termin-Kursen mit AZAV-Zulassung, deren Start in der Zukunft liegt, auch ohne Massnahmenummer.
 * Die Vormerkung landet in Campus Connect (ab v5.15.0, Akquise -> Anfragekurse -> Anfragen) und geht per E-Mail an die Adresse aus Einstellungen -> Ansprechpartner; WordPress speichert sie nicht. Ohne Campus Connect v5.15.0 kommt nur die E-Mail, mit Hinweis. Pflichtangaben: Name und E-Mail.
 
 = 1.76.0 =

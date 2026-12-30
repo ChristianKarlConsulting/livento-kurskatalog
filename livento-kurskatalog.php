@@ -141,7 +141,7 @@
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
  *
  * v1.77.0: „Mit Bildungsgutschein vormerken“ auf der Kursdetailseite: unverbindliches Formular
- *          statt Kasse, nur bei Kursen mit AZAV-Flag UND gepflegter Massnahmenummer
+ *          statt Kasse, bei allen Termin-Kursen mit AZAV-Flag, auch ohne Massnahmenummer
  *          (livento_cc_can_vormerken). REST /livento/v1/vormerkung → Campus Connect (ab v5.15.0,
  *          Akquise → Anfragekurse → Anfragen) und E-Mail an die Adresse aus Einstellungen →
  *          Ansprechpartner. Keine Bestellung, keine Speicherung in WordPress.
@@ -4523,14 +4523,11 @@ function livento_cc_bg_section_html($o) {
  * ============================================================ */
 
 /**
- * Darf der Kurs vorgemerkt werden? Nur mit AZAV-Flag UND gepflegter Massnahmenummer: Die Nummer
- * belegt die Zulassung. Anfragekurse haben ihr eigenes Formular, begonnene Kurse fallen weg.
+ * Darf der Kurs vorgemerkt werden? Massgeblich ist das AZAV-Flag, wie bei allen Aussagen zum
+ * Bildungsgutschein; die Massnahmenummer darf noch fehlen. Anfragekurse haben ihr eigenes Formular, begonnene Kurse fallen weg.
  */
 function livento_cc_can_vormerken($o) {
-    if (!livento_cc_is_bildungsgutschein($o) || trim((string) ($o['azav_massnahmenummer'] ?? '')) === '') {
-        return false;
-    }
-    if (livento_cc_is_on_request($o) || empty($o['slug'])) {
+    if (!livento_cc_is_bildungsgutschein($o) || livento_cc_is_on_request($o) || empty($o['slug'])) {
         return false;
     }
     $start = !empty($o['start_datetime']) ? strtotime((string) $o['start_datetime']) : false;
@@ -4777,7 +4774,7 @@ function livento_cc_rest_vormerkung($req) {
         'Kurs: ' . $titel,
         'Kurs-Nr.: ' . (!empty($o['course_number']) ? $o['course_number'] : 'nicht hinterlegt'),
         'Start: ' . (!empty($o['start_datetime']) ? livento_cc_fmt_date($o['start_datetime']) : 'nicht hinterlegt'),
-        'Maßnahme-Nr.: ' . $o['azav_massnahmenummer'],
+        'Maßnahme-Nr.: ' . livento_cc_bg_nr_text($o),
         '',
         'Name: ' . $first . ' ' . $last,
         'E-Mail: ' . $email,
