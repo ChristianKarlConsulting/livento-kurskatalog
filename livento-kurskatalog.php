@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.80.0
+ * Version:           1.80.1
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -140,7 +140,7 @@
  *          HINWEIS: plugin-only — ein eigener Tag filtert nur Kurse, wenn Campus Connect denselben
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
  *
- * v1.80.0: Banner auf den Kursbildern der Karten wie in der Kursansicht von Campus Connect:
+ * v1.80.1: Banner auf den Kursbildern der Karten wie in der Kursansicht von Campus Connect:
  *          gepflegte Banner (public_badges, z. B. „Beliebt“), Verfuegbarkeit (nur wenn am Kurs
  *          eingeschaltet) und „NEU“ (90 Tage nach Veroeffentlichung).
  *
@@ -4234,7 +4234,7 @@ function livento_cc_ki_text() {
     return (string) apply_filters('livento_cc_ki_text', 'KI-generiert');
 }
 
-/** v1.80.0: Waehlbare Banner. Gespiegelt aus courseBadges.ts (Campus Connect): Text, Zeichen, Farbe. */
+/** v1.80.1: Waehlbare Banner. Gespiegelt aus courseBadges.ts (Campus Connect): Text, Zeichen, Farbe. */
 function livento_cc_banner_defs() {
     return array(
         'popular'     => array('Beliebt', '❤️', '#e11d48'),
@@ -4249,7 +4249,7 @@ function livento_cc_banner_defs() {
 }
 
 /**
- * v1.80.0: Banner ueber dem Kursbild. Links die gepflegten, rechts Verfuegbarkeit und „NEU“.
+ * v1.80.1: Banner ueber dem Kursbild. Links die gepflegten, rechts Verfuegbarkeit und „NEU“.
  * Fasst die Karte mehrere Termine zusammen, steht „Ausgebucht“ nur, wenn alle voll sind.
  */
 function livento_cc_card_banner($o, $members) {
@@ -7173,7 +7173,7 @@ function livento_cc_styles() {
    hellem Ring — ohne den Ring verschwindet Petrol auf gruenstichigen Motiven,
    und Pflegebilder sind das oft. */
 .lvk-card-img{position:relative;display:block}
-/* v1.80.0: Banner auf dem Kartenbild */
+/* v1.80.1: Banner auf dem Kartenbild */
 .lvk-bans{position:absolute;top:8px;left:8px;z-index:2;display:flex;flex-direction:column;gap:4px;align-items:flex-start}
 .lvk-bans-r{left:auto;right:8px;align-items:flex-end}
 .lvk-ban{display:inline-block;padding:3px 9px;border-radius:999px;color:#fff;font-size:11px;font-weight:600;line-height:1.35;white-space:nowrap;box-shadow:0 1px 3px rgba(0,0,0,.25)}
