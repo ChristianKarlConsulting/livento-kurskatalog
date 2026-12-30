@@ -142,8 +142,9 @@
  *
  * v1.77.0: „Mit Bildungsgutschein vormerken“ auf der Kursdetailseite: unverbindliches Formular
  *          statt Kasse, nur bei Kursen mit AZAV-Flag UND gepflegter Massnahmenummer
- *          (livento_cc_can_vormerken). REST /livento/v1/vormerkung → E-Mail an die Adresse aus
- *          Einstellungen → Ansprechpartner. Keine Bestellung, keine Speicherung in WordPress.
+ *          (livento_cc_can_vormerken). REST /livento/v1/vormerkung → Campus Connect (ab v5.15.0,
+ *          Akquise → Anfragekurse → Anfragen) und E-Mail an die Adresse aus Einstellungen →
+ *          Ansprechpartner. Keine Bestellung, keine Speicherung in WordPress.
  *
  * v1.76.0: Auffindbarkeit in Suche und KI-Antworten (Abschnitt 6e):
  *          - Einheitlicher Markenname "LIVENTO Bildung" im Organisationsknoten aller Seiten,
@@ -4608,7 +4609,7 @@ function livento_cc_vormerken_html($o) {
     return ob_get_clean() . livento_cc_vormerken_js();
 }
 
-/** Absenden. Erfolg erst nach bestaetigter Uebergabe der E-Mail. */
+/** Absenden. Erfolg erst, wenn die Vormerkung in Campus Connect oder per E-Mail angekommen ist. */
 function livento_cc_vormerken_js() {
     static $done = false;
     if ($done) { return ''; }
@@ -4657,6 +4658,44 @@ function livento_cc_vormerken_js() {
 })();
 </script>
 JS;
+}
+
+/**
+ * Vormerkung in Campus Connect speichern (submit-course-inquiry, ab Campus Connect v5.15.0).
+ * Aeltere Staende antworten mit 404; die E-Mail nennt dann, dass von Hand einzutragen ist.
+ */
+function livento_cc_vormerkung_speichern($o, $daten, $ip) {
+    $key = livento_cc_anon_key();
+    if ($key === '') {
+        error_log('[livento] Vormerkung: kein Supabase-Schluessel hinterlegt.');
+        return false;
+    }
+    $res = wp_remote_post(LIVENTO_CC_SUPABASE_URL . '/functions/v1/submit-course-inquiry', array(
+        'timeout' => 15,
+        'headers' => array(
+            'Content-Type'        => 'application/json',
+            'apikey'              => $key,
+            'Authorization'       => 'Bearer ' . $key,
+            'x-livento-client-ip' => $ip,
+        ),
+        'body'    => wp_json_encode(array_merge($daten, array(
+            'inquiry_type'     => 'vormerkung',
+            'slug'             => $o['slug'],
+            'source_url'       => livento_cc_detail_url($o['slug']),
+            'privacy_ack'      => true,
+            'privacy_ack_text' => 'Ich habe die Datenschutzhinweise zur Kenntnis genommen.',
+        ))),
+    ));
+    if (is_wp_error($res)) {
+        error_log('[livento] Vormerkung: Campus Connect nicht erreichbar: ' . $res->get_error_message());
+        return false;
+    }
+    $code = (int) wp_remote_retrieve_response_code($res);
+    if ($code < 200 || $code >= 300) {
+        error_log('[livento] Vormerkung: Campus Connect antwortete HTTP ' . $code . ' (Kurs ' . $o['slug'] . ').');
+        return false;
+    }
+    return true;
 }
 
 /** REST-Endpunkt. Den Kurs und die Zulassung prueft der Server selbst ueber den Slug. */
@@ -4722,6 +4761,16 @@ function livento_cc_rest_vormerkung($req) {
     $status  = $feld('voucher_status', 20);
     $telefon = $feld('phone', 50);
     $titel   = trim(wp_strip_all_tags((string) $o['title']));
+
+    // Zwei Wege, damit keine Vormerkung verloren geht: Es genuegt, wenn einer klappt.
+    $gespeichert = livento_cc_vormerkung_speichern($o, array(
+        'first_name'     => $first,
+        'last_name'      => $last,
+        'email'          => $email,
+        'phone'          => $telefon,
+        'voucher_status' => isset($stand[$status]) ? $status : null,
+    ), $ip);
+
     $zeilen  = array(
         'Neue Vormerkung mit Bildungsgutschein (unverbindlich, keine Bestellung)',
         '',
@@ -4736,6 +4785,9 @@ function livento_cc_rest_vormerkung($req) {
         'Bildungsgutschein: ' . (isset($stand[$status]) ? $stand[$status] : 'keine Angabe'),
         '',
         'Kursseite: ' . livento_cc_detail_url($o['slug']),
+        $gespeichert
+            ? 'Campus Connect: gespeichert unter Akquise > Anfragekurse > Anfragen.'
+            : 'Campus Connect: NICHT gespeichert. Bitte diese Vormerkung von Hand notieren.',
         'Antworten auf diese E-Mail gehen direkt an die Person.',
     );
     $gesendet = wp_mail($an, 'Vormerkung mit Bildungsgutschein: ' . $titel, implode("\n", $zeilen), array(
@@ -4744,6 +4796,8 @@ function livento_cc_rest_vormerkung($req) {
     ));
     if (!$gesendet) {
         error_log('[livento] Vormerkung: E-Mail konnte nicht uebergeben werden (Kurs ' . $o['slug'] . ').');
+    }
+    if (!$gesendet && !$gespeichert) {
         return $antwort(false, 'Die Vormerkung konnte nicht gesendet werden.' . $sonst);
     }
     set_transient($mail_key, 1, DAY_IN_SECONDS);
