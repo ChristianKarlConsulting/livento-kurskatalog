@@ -3,7 +3,7 @@
  * Plugin Name:       Livento Kurskatalog (nativ)
  * Plugin URI:        https://campus-connect.livento-bildung.de
  * Description:        Rendert den oeffentlichen Kurskatalog aus Campus Connect serverseitig nativ in WordPress (statt iframe) — damit der Katalog auf der WordPress-Domain indexierbar wird. Holt die Daten aus der Supabase-View `public_offerings` via PostgREST, cached sie als Transient und erzeugt Karten, Detailseiten, Filter, Schema.org-JSON-LD und kanonische URLs.
- * Version:           1.77.0
+ * Version:           1.79.0
  * Author:            Livento – Privates Bildungsinstitut für Pflege und Gesundheit UG (haftungsbeschränkt)
  * Update URI:        https://github.com/ChristianKarlConsulting/livento-kurskatalog
  * License:           proprietär
@@ -140,11 +140,14 @@
  *          HINWEIS: plugin-only — ein eigener Tag filtert nur Kurse, wenn Campus Connect denselben
  *          funding-Wert kennt; sonst reines Label/Verlinkungsziel.
  *
- * v1.77.0: „Mit Bildungsgutschein vormerken“ auf der Kursdetailseite: unverbindliches Formular
+ * v1.79.0: „Mit Bildungsgutschein vormerken“ auf der Kursdetailseite: unverbindliches Formular
  *          statt Kasse, bei allen Termin-Kursen mit AZAV-Flag, auch ohne Massnahmenummer
  *          (livento_cc_can_vormerken). REST /livento/v1/vormerkung → Campus Connect (ab v5.15.0,
  *          Akquise → Anfragekurse → Anfragen) und E-Mail an die Adresse aus Einstellungen →
  *          Ansprechpartner. Keine Bestellung, keine Speicherung in WordPress.
+ *
+ * v1.78.0: Kurslisten: Darstellung „Jeder Termin als eigene Karte“ (Haken je Liste bzw. Attribut
+ *          termine="einzeln"). Standard bleibt eine Karte je Kurs; der Katalog aendert sich nicht.
  *
  * v1.76.0: Auffindbarkeit in Suche und KI-Antworten (Abschnitt 6e):
  *          - Einheitlicher Markenname "LIVENTO Bildung" im Organisationsknoten aller Seiten,
@@ -3733,8 +3736,13 @@ function livento_cc_render_kursliste($cfg) {
     $offerings = livento_cc_augment($offerings);
     $offerings = livento_cc_sort_offerings($offerings, $cfg['sort'] ?? 'next_start');
 
-    // v1.58.0: mehrere Termine desselben Kurses = eine Karte; Limit zaehlt Kurse
-    $groups = livento_cc_group_offerings($offerings);
+    // v1.58.0: mehrere Termine desselben Kurses = eine Karte; Limit zaehlt Kurse.
+    // v1.78.0: termine = einzeln → jeder Termin eine eigene Karte; Limit zaehlt Termine.
+    if (($cfg['termine'] ?? '') === 'einzeln') {
+        $groups = array_map(function ($o) { return array('lead' => $o, 'members' => array($o)); }, $offerings);
+    } else {
+        $groups = livento_cc_group_offerings($offerings);
+    }
     $limit = max(0, (int) ($cfg['limit'] ?? 0));
     if ($limit > 0) {
         $groups = array_slice($groups, 0, $limit);
@@ -3800,6 +3808,7 @@ add_shortcode('livento_kursliste', function ($atts) {
         'bildungsgutschein' => '',
         'art'         => '',
         'pflicht'     => '',
+        'termine'     => '',
         'limit'       => '',
         'sort'        => '',
         'heading'     => '',
@@ -3835,6 +3844,7 @@ add_shortcode('livento_kursliste', function ($atts) {
     if ($a['pflicht'] !== '') {
         $cfg['pflicht'] = in_array(strtolower(trim($a['pflicht'])), array('1', 'yes', 'ja', 'true'), true) ? 'yes' : 'no';
     }
+    if ($a['termine'] !== '') { $cfg['termine'] = sanitize_key($a['termine']); }
     if ($a['limit'] !== '')   { $cfg['limit']   = (int) $a['limit']; }
     if ($a['sort'] !== '')    { $cfg['sort']    = sanitize_key($a['sort']); }
     if ($a['cta'] !== '')     { $cfg['cta']     = strtolower($a['cta']); }
@@ -4519,7 +4529,7 @@ function livento_cc_bg_section_html($o) {
 }
 
 /* ============================================================
- * v1.77.0: „Mit Bildungsgutschein vormerken“ — unverbindliche Vormerkung statt Kasse.
+ * v1.79.0: „Mit Bildungsgutschein vormerken“ — unverbindliche Vormerkung statt Kasse.
  * ============================================================ */
 
 /**
@@ -5064,7 +5074,7 @@ function livento_cc_factbox_html($o) {
         // v1.52.0: Anfragekurs — kein Checkout, das Formular steht weiter unten.
         $out .= '<a class="lvk-cta lvk-fb-cta" href="#kursanfrage">' . (livento_cc_is_self_learning($o) ? 'Kurs anfragen' : 'Termin anfragen') . '</a>';
     }
-    // v1.77.0: Wer mit Bildungsgutschein kommt, soll nicht in der Kasse landen.
+    // v1.79.0: Wer mit Bildungsgutschein kommt, soll nicht in der Kasse landen.
     if (livento_cc_can_vormerken($o)) {
         $out .= '<a class="lvk-cta-secondary lvk-fb-cta2" href="#vormerken">Mit Bildungsgutschein vormerken</a>'
               . '<p class="lvk-vm-hint">Unverbindlich, ohne Bestellung und ohne Zahlung.</p>';
@@ -7307,7 +7317,7 @@ function livento_cc_styles() {
 .lvk button.lvk-bx-row:focus:not(:focus-visible){box-shadow:none!important}
 .lvk button.lvk-bx-row.on,.lvk button.lvk-bx-row.on:hover,.lvk button.lvk-bx-row.on:focus,.lvk button.lvk-bx-row.on:active{background:#f3f8ee!important;color:#1b3a2b!important;border-color:var(--lvk-green)!important;box-shadow:inset 0 0 0 1px var(--lvk-green)!important}
 .lvk-hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;overflow:hidden}
-/* v1.77.0: Vormerkung mit Bildungsgutschein */
+/* v1.79.0: Vormerkung mit Bildungsgutschein */
 .lvk-vm{scroll-margin-top:90px;margin:18px 0 0;padding:16px 18px 18px;background:#fff;border:1px solid #d9e8cc;border-radius:12px}
 .lvk-vm h3{margin:0 0 .5rem}
 .lvk-vm [hidden]{display:none!important}
@@ -7782,6 +7792,7 @@ function livento_cc_admin_page() {
                 'bildungsgutschein' => (isset($row['bildungsgutschein']) && $row['bildungsgutschein'] === 'yes') ? 'yes' : 'no',
                 'art'         => (isset($row['art']) && isset(livento_cc_kind_labels()[$row['art']])) ? $row['art'] : '',
                 'pflicht'     => (isset($row['pflicht']) && $row['pflicht'] === 'yes') ? 'yes' : 'no',
+                'termine'     => (isset($row['termine']) && $row['termine'] === 'einzeln') ? 'einzeln' : '',
                 'limit'       => max(0, (int) ($row['limit'] ?? 6)),
                 'sort'        => isset($row['sort']) ? sanitize_key($row['sort']) : 'next_start',
                 'columns'     => max(0, min(4, (int) ($row['columns'] ?? 0))),
@@ -8481,6 +8492,9 @@ function livento_cc_admin_kursliste_row($idx, $l, $aud_counts, $rec_counts, $fmt
     $h .= '<label style="align-self:center;margin-top:18px"><input type="checkbox" name="' . $n('cta') . '" value="yes"' . ($cta ? ' checked' : '') . '> „Alle ansehen"-Button</label>';
     $h .= '<label>Button-Text<br><input type="text" name="' . $n('cta_label') . '" value="' . esc_attr($cta_lbl) . '" placeholder="Alle Kurse ansehen" style="width:190px"></label>';
     $h .= '</div>';
+    // v1.78.0: Termine einzeln statt zusammengefasst
+    $te_on = (isset($l['termine']) && $l['termine'] === 'einzeln');
+    $h .= '<label style="display:block;margin-top:10px"><input type="checkbox" name="' . $n('termine') . '" value="einzeln"' . ($te_on ? ' checked' : '') . '> <strong>Jeder Termin als eigene Karte</strong> <span class="description">(sonst eine Karte je Kurs mit „Weitere Termine“; „Max. Karten“ zählt dann Termine)</span></label>';
 
     // Shortcode-Hinweis + Entfernen
     $sc_id = $id !== '' ? $id : sanitize_title($name);
