@@ -3,12 +3,16 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.79.0
+Stable tag: 1.80.1
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.80.1 =
+* Kurskarten zeigen auf dem Bild dieselben Banner wie Campus Connect: gepflegte Banner (z. B. "Beliebt", "AZAV-zertifiziert"), Verfuegbarkeit (nur wenn am Kurs eingeschaltet) und "NEU" in den ersten 90 Tagen.
+* Fasst eine Karte mehrere Termine zusammen, steht "Ausgebucht" nur, wenn alle Termine voll sind.
 
 = 1.79.0 =
 * Kursdetailseite: neuer Knopf "Mit Bildungsgutschein vormerken" (Faktenbox und Abschlussblock) mit unverbindlichem Formular im Foerder-Abschnitt. Keine Bestellung, keine Zahlung. Erscheint nur bei Termin-Kursen mit AZAV-Zulassung, deren Start in der Zukunft liegt, auch ohne Massnahmenummer.
