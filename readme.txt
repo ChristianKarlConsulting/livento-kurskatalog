@@ -3,12 +3,16 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.76.0
+Stable tag: 1.78.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.78.0 =
+* Kurslisten: neue Darstellung "Jeder Termin als eigene Karte" - Haken je Liste oder Attribut `termine="einzeln"` am Shortcode `[livento_kursliste]`. "Max. Karten" zaehlt dann Termine.
+* Standard bleibt eine Karte je Kurs mit "Weitere Termine"; der Katalog unter /kurse/ ist unveraendert.
 
 = 1.76.0 =
 * Schema.org: einheitlicher Name "LIVENTO Bildung" im Organisationsknoten aller Seiten, Firmenname als `legalName`, Facebook/Instagram/LinkedIn als `sameAs`.
