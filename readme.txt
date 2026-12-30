@@ -3,12 +3,16 @@ Contributors: livento
 Requires at least: 6.0
 Tested up to: 6.7
 Requires PHP: 7.4
-Stable tag: 1.78.0
+Stable tag: 1.79.0
 License: Proprietär
 
 Rendert den oeffentlichen Kurskatalog aus Campus Connect nativ in WordPress.
 
 == Changelog ==
+
+= 1.79.0 =
+* Kursdetailseite: neuer Knopf "Mit Bildungsgutschein vormerken" (Faktenbox und Abschlussblock) mit unverbindlichem Formular im Foerder-Abschnitt. Keine Bestellung, keine Zahlung. Erscheint nur bei Termin-Kursen mit AZAV-Zulassung, deren Start in der Zukunft liegt, auch ohne Massnahmenummer.
+* Die Vormerkung landet in Campus Connect (ab v5.15.0, Akquise -> Anfragekurse -> Anfragen) und geht per E-Mail an die Adresse aus Einstellungen -> Ansprechpartner; WordPress speichert sie nicht. Ohne Campus Connect v5.15.0 kommt nur die E-Mail, mit Hinweis. Pflichtangaben: Name und E-Mail.
 
 = 1.78.0 =
 * Kurslisten: neue Darstellung "Jeder Termin als eigene Karte" - Haken je Liste oder Attribut `termine="einzeln"` am Shortcode `[livento_kursliste]`. "Max. Karten" zaehlt dann Termine.
